@@ -35,4 +35,59 @@ module tb ();
       .rst_n  (rst_n)     // not reset
   );
 
+`ifndef GL_TEST
+
+    // Register file control signals
+    reg        unit_we;
+    reg  [2:0] unit_wr_addr;
+    reg  [2:0] unit_rd_a;
+    reg  [2:0] unit_rd_b;
+    reg [15:0] unit_wr_data;
+
+    wire [15:0] unit_a;
+    wire [15:0] unit_b;
+
+    // ALU control and outputs
+    reg  [3:0] unit_op;
+    wire [15:0] unit_result;
+
+    wire unit_zero;
+    wire unit_negative;
+    wire unit_carry;
+    wire unit_overflow;
+
+    // Select external data or ALU writeback
+    reg unit_writeback;
+
+    wire [15:0] unit_write_data;
+
+    assign unit_write_data = unit_writeback
+                           ? unit_result
+                           : unit_wr_data;
+
+    tabs_regfile unit_regfile (
+        .clk(clk),
+        .rst_n(rst_n),
+        .we(unit_we),
+        .wr_addr(unit_wr_addr),
+        .wr_data(unit_write_data),
+        .rd_addr_a(unit_rd_a),
+        .rd_data_a(unit_a),
+        .rd_addr_b(unit_rd_b),
+        .rd_data_b(unit_b)
+    );
+
+    tabs_alu unit_alu (
+        .a(unit_a),
+        .b(unit_b),
+        .op(unit_op),
+        .result(unit_result),
+        .zero(unit_zero),
+        .negative(unit_negative),
+        .carry(unit_carry),
+        .overflow(unit_overflow)
+    );
+
+`endif
+
 endmodule
