@@ -26,4 +26,4 @@ the Tiny Tapeout simulation workflow.t
 ## External hardware
 
 Tiny Tapeout demo board.
-Additional hardware requirements are TBD.
+Additional hardware requirements are TBD. 
