@@ -9,12 +9,21 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-Explain how your project works
+TABS-14 (Timing-Adaptive Bit Sequencer) is a
+programmable protocol emulation ASIC currently
+under development.
+
+The proposed architecture uses a custom instruction
+set for deterministic timing, bit manipulation,
+programmable GPIO and event-driven execution.
 
 ## How to test
 
-Explain how to use your project
+The processor is currently under development.
+The initial Verilog template can be tested using
+the Tiny Tapeout simulation workflow.t
 
 ## External hardware
 
-List external hardware used in your project (e.g. PMOD, LED display, etc), if any
+Tiny Tapeout demo board.
+Additional hardware requirements are TBD.
