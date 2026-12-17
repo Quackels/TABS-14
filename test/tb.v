@@ -88,6 +88,62 @@ module tb ();
         .overflow(unit_overflow)
     );
 
+    // Instruction decoder unit test
+    reg  [31:0] dec_instr;
+
+    wire [2:0]  dec_rd;
+    wire [2:0]  dec_ra;
+    wire [2:0]  dec_rb;
+    wire [15:0] dec_imm16;
+
+    wire [3:0]  dec_alu_op;
+    wire        dec_use_imm;
+    wire        dec_reg_we;
+    wire        dec_flags_we;
+
+    wire        dec_branch_en;
+    wire [3:0]  dec_branch_cond;
+    wire [7:0]  dec_branch_target;
+
+    wire        dec_csr_read_en;
+    wire        dec_csr_write_en;
+    wire [7:0]  dec_csr_addr;
+
+    wire        dec_wait_imm_en;
+    wire        dec_wait_reg_en;
+    wire [25:0] dec_wait_count;
+
+    wire        dec_halt;
+    wire        dec_illegal;
+
+    tabs_decoder unit_decoder (
+        .instr(dec_instr),
+        .rd(dec_rd),
+        .ra(dec_ra),
+        .rb(dec_rb),
+        .imm16(dec_imm16),
+
+        .alu_op(dec_alu_op),
+        .use_imm(dec_use_imm),
+        .reg_we(dec_reg_we),
+        .flags_we(dec_flags_we),
+
+        .branch_en(dec_branch_en),
+        .branch_cond(dec_branch_cond),
+        .branch_target(dec_branch_target),
+
+        .csr_read_en(dec_csr_read_en),
+        .csr_write_en(dec_csr_write_en),
+        .csr_addr(dec_csr_addr),
+
+        .wait_imm_en(dec_wait_imm_en),
+        .wait_reg_en(dec_wait_reg_en),
+        .wait_count(dec_wait_count),
+
+        .halt(dec_halt),
+        .illegal(dec_illegal)
+    );
+    
 `endif
 
 endmodule
