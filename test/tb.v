@@ -143,7 +143,7 @@ module tb ();
         .halt(dec_halt),
         .illegal(dec_illegal)
     );
-    
+
         // Control flow unit test
     reg        cf_advance;
     reg        cf_branch_en;
@@ -175,6 +175,35 @@ module tb ();
         .take_branch(cf_take_branch),
         .branch_target(cf_target),
         .pc(cf_pc)
+    );
+
+      // Integrated CPU core test
+    reg core_start;
+    reg core_instr_valid;
+
+    reg [31:0] core_instr;
+
+    wire [7:0] core_pc;
+    wire [3:0] core_flags;
+
+    wire core_halted;
+    wire core_fault;
+    wire core_retire;
+
+    tabs_core unit_core (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .start(core_start),
+        .instr_valid(core_instr_valid),
+
+        .instr(core_instr),
+        .pc(core_pc),
+
+        .halted(core_halted),
+        .fault(core_fault),
+        .flags(core_flags),
+        .retire(core_retire)
     );
 
 `endif
