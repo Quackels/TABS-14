@@ -144,6 +144,39 @@ module tb ();
         .illegal(dec_illegal)
     );
     
+        // Control flow unit test
+    reg        cf_advance;
+    reg        cf_branch_en;
+    reg  [3:0] cf_cond;
+    reg  [7:0] cf_target;
+
+    reg cf_zero;
+    reg cf_negative;
+    reg cf_carry;
+    reg cf_overflow;
+
+    wire       cf_take_branch;
+    wire [7:0] cf_pc;
+
+    tabs_branch unit_branch (
+        .branch_en(cf_branch_en),
+        .branch_cond(cf_cond),
+        .zero(cf_zero),
+        .negative(cf_negative),
+        .carry(cf_carry),
+        .overflow(cf_overflow),
+        .take_branch(cf_take_branch)
+    );
+
+    tabs_pc unit_pc (
+        .clk(clk),
+        .rst_n(rst_n),
+        .advance(cf_advance),
+        .take_branch(cf_take_branch),
+        .branch_target(cf_target),
+        .pc(cf_pc)
+    );
+
 `endif
 
 endmodule
