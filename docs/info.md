@@ -1,29 +1,41 @@
-<!---
-
-This file is used to generate your project datasheet. Please fill in the information below and delete any unused
-sections.
-
-You can also include images in this folder and reference them in the markdown. Each image must be less than
-512 kb in size, and the combined size of all images must be less than 1 MB.
--->
-
 ## How it works
 
-TABS-14 (Timing-Adaptive Bit Sequencer) is a
-programmable protocol emulation ASIC currently
-under development.
+TABS-14 is a programmable processor designed
+for digital protocol emulation.
 
-The proposed architecture uses a custom instruction
-set for deterministic timing, bit manipulation,
-programmable GPIO and event-driven execution.
+This exploratory revision contains a 16-bit
+datapath, eight general-purpose registers,
+32-bit instructions and 64-word writable
+instruction memory.
+
+The processor supports arithmetic, logic,
+branching and autonomous instruction fetching.
 
 ## How to test
 
-The processor is currently under development.
-The initial Verilog template can be tested using
-the Tiny Tapeout simulation workflow.t
+Reset the processor.
+
+While halted, present five bytes using DATA0
+through DATA7, with LOAD asserted for each
+rising clock edge.
+
+The first byte is the instruction address.
+The remaining four bytes are the instruction,
+most significant byte first.
+
+Valid addresses are 0 through 63.
+
+Deassert LOAD and pulse START to begin execution.
+
+The dedicated outputs report the program
+counter. The bidirectional outputs report
+halt, fault and arithmetic status flags.
 
 ## External hardware
 
-Tiny Tapeout demo board.
-Additional hardware requirements are TBD. 
+A synchronous external controller can load
+programs through the temporary byte interface.
+
+The final SPI programming interface, GPIO
+subsystem and adaptive timing engine are
+under development.
