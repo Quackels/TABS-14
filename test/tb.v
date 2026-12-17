@@ -205,6 +205,67 @@ module tb ();
         .flags(core_flags),
         .retire(core_retire)
     );
+  
+      // Programmable processor test
+
+    reg        sys_start;
+    reg        sys_prog_we;
+    reg [7:0]  sys_prog_addr;
+    reg [31:0] sys_prog_data;
+
+    // 64-instruction configuration
+    wire       sys64_ready;
+    wire [7:0] sys64_pc;
+    wire [3:0] sys64_flags;
+    wire       sys64_halted;
+    wire       sys64_fault;
+
+    // 256-instruction configuration
+    wire       sys256_ready;
+    wire [7:0] sys256_pc;
+    wire [3:0] sys256_flags;
+    wire       sys256_halted;
+    wire       sys256_fault;
+
+    tabs_system #(
+        .IMEM_DEPTH(64)
+    ) unit_system_small (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .prog_we(sys_prog_we),
+        .prog_addr(sys_prog_addr),
+        .prog_data(sys_prog_data),
+        .prog_ready(sys64_ready),
+
+        .start(sys_start),
+
+        .pc(sys64_pc),
+        .flags(sys64_flags),
+        .halted(sys64_halted),
+        .fault(sys64_fault),
+        .retire()
+    );
+
+    tabs_system #(
+        .IMEM_DEPTH(256)
+    ) unit_system_full (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .prog_we(sys_prog_we),
+        .prog_addr(sys_prog_addr),
+        .prog_data(sys_prog_data),
+        .prog_ready(sys256_ready),
+
+        .start(sys_start),
+
+        .pc(sys256_pc),
+        .flags(sys256_flags),
+        .halted(sys256_halted),
+        .fault(sys256_fault),
+        .retire()
+    );
 
 `endif
 
