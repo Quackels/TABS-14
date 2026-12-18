@@ -267,6 +267,43 @@ module tb ();
         .retire()
     );
 
+      // GPIO controller unit test
+
+    reg [4:0] gpio_din;
+    reg [7:0] gpio_bin;
+
+    wire [6:0] gpio_dout;
+    wire [7:0] gpio_bout;
+    wire [7:0] gpio_boe;
+
+    reg        gpio_csr_we;
+    reg [7:0]  gpio_csr_addr;
+    reg [15:0] gpio_csr_wdata;
+
+    wire [15:0] gpio_csr_rdata;
+    wire        gpio_read_valid;
+    wire        gpio_write_valid;
+
+    tabs_gpio unit_gpio (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .dedicated_in(gpio_din),
+        .bidir_in(gpio_bin),
+
+        .dedicated_out(gpio_dout),
+        .bidir_out(gpio_bout),
+        .bidir_oe(gpio_boe),
+
+        .csr_we(gpio_csr_we),
+        .csr_addr(gpio_csr_addr),
+        .csr_wdata(gpio_csr_wdata),
+
+        .csr_rdata(gpio_csr_rdata),
+        .csr_read_valid(gpio_read_valid),
+        .csr_write_valid(gpio_write_valid)
+    );
+
 `endif
 
 endmodule
