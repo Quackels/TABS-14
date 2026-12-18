@@ -1,8 +1,11 @@
 name: gds
 
 on:
-  push:
   workflow_dispatch:
+
+concurrency:
+  group: gds-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   gds:
