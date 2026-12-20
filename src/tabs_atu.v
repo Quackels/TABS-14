@@ -361,15 +361,6 @@ module tabs_atu (
                                 ? period_estimate
                                 : 32'b0;
 
-                ATU_PERIOD_STATUS:
-                    csr_rdata = {
-                    12'b0,
-                    period_range_error,
-                    period_overrun,
-                    period_busy,
-                    period_valid
-                };
-
                 default: begin
                 end
 
@@ -510,6 +501,16 @@ module tabs_atu (
                     deadline_done,
                     deadline_armed
                 };
+
+            ATU_PERIOD_STATUS:
+                csr_rdata = {
+                    12'b0,
+                    period_range_error,
+                    period_overrun,
+                    period_busy,
+                    period_valid
+                };
+
             default:
                 csr_read_valid = 1'b0;
 
