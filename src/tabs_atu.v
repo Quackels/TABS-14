@@ -32,6 +32,8 @@ module tabs_atu (
     localparam ATU_DEADLINE_HI    = 8'h18;
     localparam ATU_DEADLINE_CMD   = 8'h19;
     localparam ATU_DEADLINE_STATUS = 8'h1A; 
+    localparam ATU_PERIOD_STATUS = 8'h1B;
+    localparam ATU_PERIOD_SNAP   = 8'h1C;
 
     // Timebase
     reg [15:0] time_lo;
@@ -178,6 +180,158 @@ module tabs_atu (
         end
     end
 
+    // Adaptive period estimator (Q24.8)
+    localparam PERIOD_IDLE     = 2'd0;
+    localparam PERIOD_FIX_ERR  = 2'd1;
+    localparam PERIOD_ADD      = 2'd2;
+    localparam PERIOD_FINISH   = 2'd3;
+
+    reg [1:0] period_state;
+    reg [31:0] period_estimate;
+
+    reg period_valid;
+    reg period_overrun;
+    reg period_range_error;
+
+    wire period_busy =
+        (period_state != PERIOD_IDLE);
+
+    // Indicates a newly completed interval measurement.
+    reg interval_fresh;
+
+    always @(posedge clk) begin
+
+        if (!rst_n || config_write)
+            interval_fresh <= 1'b0;
+        else
+            interval_fresh <= delta_pending;
+
+    end
+
+    // Q24.8 fixed-point conversion.
+    wire [31:0] period_sample =
+        {interval[23:0], 8'b0};
+
+    wire period_sample_valid =
+        (interval[31:24] == 8'b0)
+        && (interval[23:0] != 24'b0);
+
+    // Split arithmetic pipeline
+    reg [16:0] period_err_lo;
+    reg [16:0] period_err_hi;
+
+    reg [16:0] period_sum_lo;
+    reg [15:0] period_sum_hi;
+
+    // Signed arithmetic division by four.
+    wire [31:0] period_step = {
+        period_err_hi[16],
+        period_err_hi,
+        period_err_lo[15:2]
+    };
+
+    always @(posedge clk) begin
+
+        if (!rst_n || config_write) begin
+
+            period_state       <= PERIOD_IDLE;
+            period_estimate    <= 32'b0;
+
+            period_valid       <= 1'b0;
+            period_overrun     <= 1'b0;
+            period_range_error <= 1'b0;
+
+            period_err_lo      <= 17'b0;
+            period_err_hi      <= 17'b0;
+            period_sum_lo      <= 17'b0;
+            period_sum_hi      <= 16'b0;
+
+        end else begin
+
+            if (interval_fresh) begin
+
+                if (!period_sample_valid)
+                    period_range_error <= 1'b1;
+
+                else if (period_busy)
+                    period_overrun <= 1'b1;
+
+            end
+
+            case (period_state)
+
+                PERIOD_IDLE: begin
+
+                    if (interval_fresh &&
+                        period_sample_valid) begin
+
+                        if (!period_valid) begin
+
+                            // Initialize from first measurement.
+                            period_estimate <= period_sample;
+                            period_valid <= 1'b1;
+
+                        end else begin
+
+                            // Stage 1: Calculate signed error.
+                            period_err_lo <=
+                                {1'b0, period_sample[15:0]}
+                                - {1'b0, period_estimate[15:0]};
+
+                            period_err_hi <=
+                                {1'b0, period_sample[31:16]}
+                                - {1'b0, period_estimate[31:16]};
+
+                            period_state <= PERIOD_FIX_ERR;
+
+                        end
+
+                    end
+                end
+
+                PERIOD_FIX_ERR: begin
+
+                    // Stage 2: Correct subtraction borrow.
+                    period_err_hi <= period_err_hi
+                        - {16'b0, period_err_lo[16]};
+
+                    period_state <= PERIOD_ADD;
+
+                end
+
+                PERIOD_ADD: begin
+
+                    // Stage 3: Apply one-quarter correction.
+                    period_sum_lo <=
+                        {1'b0, period_estimate[15:0]}
+                        + {1'b0, period_step[15:0]};
+
+                    period_sum_hi <=
+                        period_estimate[31:16]
+                        + period_step[31:16];
+
+                    period_state <= PERIOD_FINISH;
+
+                end
+
+                PERIOD_FINISH: begin
+
+                    // Stage 4: Complete carry and commit.
+                    period_estimate <= {
+                        (period_sum_hi
+                         + {15'b0, period_sum_lo[16]}),
+                        period_sum_lo[15:0]
+                    };
+
+                    period_state <= PERIOD_IDLE;
+
+                end
+
+            endcase
+
+        end
+    end
+
     // Shared atomic snapshot register
     always @(posedge clk) begin
 
@@ -201,6 +355,20 @@ module tabs_atu (
                     snapshot <= interval_valid
                               ? interval
                               : 32'b0;
+
+                ATU_PERIOD_SNAP:
+                    snapshot <= period_valid
+                                ? period_estimate
+                                : 32'b0;
+
+                ATU_PERIOD_STATUS:
+                    csr_rdata = {
+                    12'b0,
+                    period_range_error,
+                    period_overrun,
+                    period_busy,
+                    period_valid
+                };
 
                 default: begin
                 end
@@ -356,7 +524,8 @@ module tabs_atu (
         || (csr_addr == ATU_INTERVAL_SNAP)
         || (csr_addr == ATU_DEADLINE_LO)
         || (csr_addr == ATU_DEADLINE_HI)
-        || (csr_addr == ATU_DEADLINE_CMD);
+        || (csr_addr == ATU_DEADLINE_CMD)
+        || (csr_addr == ATU_PERIOD_SNAP);
 
     wire _unused = &{csr_wdata[15:6], 1'b0};
 
