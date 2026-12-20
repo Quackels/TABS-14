@@ -21,6 +21,14 @@ module tabs_system #(
     output wire        halted,
     output wire        fault,
     output wire        retire
+
+    // Protocol GPIO interface
+    input  wire [4:0] dedicated_in,
+    input  wire [7:0] bidir_in,
+
+    output wire [6:0] dedicated_out,
+    output wire [7:0] bidir_out,
+    output wire [7:0] bidir_oe,
 );
 
     localparam [8:0] DEPTH_LIMIT = IMEM_DEPTH;
@@ -66,6 +74,36 @@ module tabs_system #(
         .rd_valid(fetch_valid)
     );
 
+    // Peripheral CSR bus
+    wire [7:0]  csr_addr;
+    wire [15:0] csr_wdata;
+    wire [15:0] csr_rdata;
+
+    wire csr_we;
+    wire csr_read_valid;
+    wire csr_write_valid;
+
+    // GPIO peripheral
+    tabs_gpio gpio (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .dedicated_in(dedicated_in),
+        .bidir_in(bidir_in),
+
+        .dedicated_out(dedicated_out),
+        .bidir_out(bidir_out),
+        .bidir_oe(bidir_oe),
+
+        .csr_we(csr_we),
+        .csr_addr(csr_addr),
+        .csr_wdata(csr_wdata),
+
+        .csr_rdata(csr_rdata),
+        .csr_read_valid(csr_read_valid),
+        .csr_write_valid(csr_write_valid)
+    );
+
     // Processor core
     tabs_core cpu (
         .clk(clk),
@@ -76,6 +114,14 @@ module tabs_system #(
 
         .instr(cpu_instr),
         .pc(pc),
+
+        .csr_addr(csr_addr),
+        .csr_wdata(csr_wdata),
+        .csr_we(csr_we),
+
+        .csr_rdata(csr_rdata),
+        .csr_read_valid(csr_read_valid),
+        .csr_write_valid(csr_write_valid),
 
         .halted(halted),
         .fault(fault),

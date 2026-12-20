@@ -204,6 +204,14 @@ module tb ();
         .fault(core_fault),
         .flags(core_flags),
         .retire(core_retire)
+
+        .csr_addr(),
+        .csr_wdata(),
+        .csr_we(),
+
+        .csr_rdata(16'b0),
+        .csr_read_valid(1'b0),
+        .csr_write_valid(1'b0),
     );
   
       // Programmable processor test
@@ -229,6 +237,14 @@ module tb ();
 
     tabs_system #(
         .IMEM_DEPTH(64)
+
+        reg [4:0] sys_gpio_din;
+        reg [7:0] sys_gpio_bin;
+
+        wire [6:0] sys_gpio_dout;
+        wire [7:0] sys_gpio_bout;
+        wire [7:0] sys_gpio_boe;
+
     ) unit_system_small (
         .clk(clk),
         .rst_n(rst_n),
@@ -245,6 +261,13 @@ module tb ();
         .halted(sys64_halted),
         .fault(sys64_fault),
         .retire()
+
+        .dedicated_in(sys_gpio_din),
+        .bidir_in(sys_gpio_bin),
+
+        .dedicated_out(sys_gpio_dout),
+        .bidir_out(sys_gpio_bout),
+        .bidir_oe(sys_gpio_boe),
     );
 
     tabs_system #(
@@ -265,6 +288,13 @@ module tb ();
         .halted(sys256_halted),
         .fault(sys256_fault),
         .retire()
+
+        .dedicated_in(5'b0),
+        .bidir_in(8'b0),
+
+        .dedicated_out(),
+        .bidir_out(),
+        .bidir_oe(),
     );
 
       // GPIO controller unit test

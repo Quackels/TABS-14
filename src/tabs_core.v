@@ -17,6 +17,15 @@ module tabs_core (
     output reg         fault,
     output wire [3:0]  flags,
     output wire        retire
+
+        // Peripheral CSR interface
+    output wire [7:0]  csr_addr,
+    output wire [15:0] csr_wdata,
+    output wire        csr_we,
+
+    input  wire [15:0] csr_rdata,
+    input  wire        csr_read_valid,
+    input  wire        csr_write_valid,
 );
 
     // Decoder outputs
@@ -56,12 +65,13 @@ module tabs_core (
     wire unsupported;
     wire bad_instruction;
 
-    // Timing and CSR hardware will be
-    // implemented in later revisions.
-    assign unsupported = csr_read_en
-                       || csr_write_en
-                       || wait_imm_en
-                       || wait_reg_en;
+    // Timing instructions are not implemented yet.
+    // Invalid CSR accesses generate a processor fault.
+    assign unsupported =
+           wait_imm_en
+        || wait_reg_en
+        || (csr_read_en && !csr_read_valid)
+        || (csr_write_en && !csr_write_valid);
 
     assign bad_instruction = illegal
                            || unsupported;
@@ -72,6 +82,9 @@ module tabs_core (
                  && !halted
                  && instr_valid
                  && !bad_instruction;
+    
+    assign csr_we = retire && csr_write_en;
+    assign csr_wdata = reg_a;
 
     // Operand multiplexer
     assign operand_b = use_imm
@@ -98,7 +111,7 @@ module tabs_core (
 
         .csr_read_en(csr_read_en),
         .csr_write_en(csr_write_en),
-        .csr_addr(),
+        .csr_addr(csr_addr),
 
         .wait_imm_en(wait_imm_en),
         .wait_reg_en(wait_reg_en),
@@ -115,7 +128,7 @@ module tabs_core (
 
         .we(retire && reg_we),
         .wr_addr(rd),
-        .wr_data(alu_result),
+        .wr_data(csr_read_en ? csr_rdata : alu_result),
 
         .rd_addr_a(ra),
         .rd_data_a(reg_a),

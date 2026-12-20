@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v tabs_register.v tabs_regfile.v tabs_alu.v tabs_decoder.v tabs_pc.v tabs_branch.v tabs_status.v tabs_core.v tabs_imem.v tabs_system.v tabs_gpio.v
+COCOTB_TEST_MODULES = test,test_units,test_decoder,test_control_flow,test_core,test_program_memory,test_gpio,test_csr
 
 ifneq ($(GATES),yes)
 
