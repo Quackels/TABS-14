@@ -17,7 +17,8 @@ module tabs_atu (
     output wire        csr_write_valid,
 
     // Live timestamp
-    output wire [31:0] time_now
+    output wire [31:0] time_now,
+    output reg         deadline_pulse
 );
 
     localparam ATU_TIME_LO       = 8'h10;
@@ -27,6 +28,10 @@ module tabs_atu (
     localparam ATU_EDGE_STATUS   = 8'h14;
     localparam ATU_EDGE_SNAPSHOT = 8'h15;
     localparam ATU_INTERVAL_SNAP = 8'h16;
+    localparam ATU_DEADLINE_LO    = 8'h17;
+    localparam ATU_DEADLINE_HI    = 8'h18;
+    localparam ATU_DEADLINE_CMD   = 8'h19;
+    localparam ATU_DEADLINE_STATUS = 8'h1A; 
 
     // Timebase
     reg [15:0] time_lo;
@@ -204,6 +209,101 @@ module tabs_atu (
         end
     end
 
+        // Hardware deadline scheduler
+    reg [31:0] deadline_target;
+
+    reg deadline_armed;
+    reg deadline_done;
+    reg deadline_rejected;
+
+    wire deadline_hit =
+        (time_now == deadline_target);
+
+    // Modular timestamp comparison.
+    // Parallel comparisons avoid a full 32-bit subtractor.
+    wire deadline_borrow =
+        (deadline_target[30:16] < time_now[30:16])
+        || ((deadline_target[30:16] == time_now[30:16])
+        && (deadline_target[15:0] < time_now[15:0]));
+
+    wire deadline_past =
+        deadline_target[31]
+        ^ time_now[31]
+        ^ deadline_borrow;
+
+    wire deadline_command =
+        csr_we && (csr_addr == ATU_DEADLINE_CMD);
+
+    always @(posedge clk) begin
+
+        if (!rst_n) begin
+
+            deadline_target   <= 32'b0;
+            deadline_armed    <= 1'b0;
+            deadline_done     <= 1'b0;
+            deadline_rejected <= 1'b0;
+            deadline_pulse    <= 1'b0;
+
+        end else begin
+
+            // Event pulse lasts exactly one cycle.
+            deadline_pulse <= 1'b0;
+
+            // Changing the target cancels an existing event.
+            if (csr_we && (csr_addr == ATU_DEADLINE_LO)) begin
+
+                deadline_target[15:0] <= csr_wdata;
+                deadline_armed    <= 1'b0;
+                deadline_done     <= 1'b0;
+                deadline_rejected <= 1'b0;
+
+            end else if (csr_we &&
+                         (csr_addr == ATU_DEADLINE_HI)) begin
+
+                deadline_target[31:16] <= csr_wdata;
+                deadline_armed    <= 1'b0;
+                deadline_done     <= 1'b0;
+                deadline_rejected <= 1'b0;
+
+            end else if (deadline_command && csr_wdata[1]) begin
+
+                // Cancel takes priority over arm.
+                deadline_armed    <= 1'b0;
+                deadline_done     <= 1'b0;
+                deadline_rejected <= 1'b0;
+
+            end else if (deadline_command && csr_wdata[0]) begin
+
+                deadline_armed    <= 1'b0;
+                deadline_done     <= 1'b0;
+                deadline_rejected <= 1'b0;
+
+                if (deadline_past) begin
+
+                    deadline_rejected <= 1'b1;
+
+                end else if (deadline_hit) begin
+
+                    deadline_pulse <= 1'b1;
+                    deadline_done  <= 1'b1;
+
+                end else begin
+
+                    deadline_armed <= 1'b1;
+
+                end
+
+            end else if (deadline_armed && deadline_hit) begin
+
+                deadline_pulse <= 1'b1;
+                deadline_armed <= 1'b0;
+                deadline_done  <= 1'b1;
+
+            end
+
+        end
+    end
+
     // CSR read multiplexer
     always @(*) begin
 
@@ -229,6 +329,19 @@ module tabs_atu (
                     edge_valid
                 };
 
+            ATU_DEADLINE_LO:
+                csr_rdata = deadline_target[15:0];
+
+            ATU_DEADLINE_HI:
+                csr_rdata = deadline_target[31:16];
+
+            ATU_DEADLINE_STATUS:
+                csr_rdata = {
+                    13'b0,
+                    deadline_rejected,
+                    deadline_done,
+                    deadline_armed
+                };
             default:
                 csr_read_valid = 1'b0;
 
@@ -237,10 +350,13 @@ module tabs_atu (
 
     // CSR write validation
     assign csr_write_valid =
-           (csr_addr == ATU_SNAPSHOT)
+            (csr_addr == ATU_SNAPSHOT)
         || (csr_addr == ATU_EDGE_CFG)
         || (csr_addr == ATU_EDGE_SNAPSHOT)
-        || (csr_addr == ATU_INTERVAL_SNAP);
+        || (csr_addr == ATU_INTERVAL_SNAP)
+        || (csr_addr == ATU_DEADLINE_LO)
+        || (csr_addr == ATU_DEADLINE_HI)
+        || (csr_addr == ATU_DEADLINE_CMD);
 
     wire _unused = &{csr_wdata[15:6], 1'b0};
 

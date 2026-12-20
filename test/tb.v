@@ -347,6 +347,7 @@ module tb ();
     wire        atu_write_valid;
 
     wire [31:0] atu_time_now;
+    wire atu_deadline_pulse;
 
     tabs_atu unit_atu (
         .clk(clk),
@@ -362,7 +363,8 @@ module tb ();
         .csr_read_valid(atu_read_valid),
         .csr_write_valid(atu_write_valid),
 
-        .time_now(atu_time_now)
+        .time_now(atu_time_now),
+        .deadline_pulse(atu_deadline_pulse)
     );
 
     `endif
