@@ -16,16 +16,16 @@ module tabs_core (
     output reg         halted,
     output reg         fault,
     output wire [3:0]  flags,
-    output wire        retire
+    output wire        retire,
 
-        // Peripheral CSR interface
+    // Peripheral CSR interface
     output wire [7:0]  csr_addr,
     output wire [15:0] csr_wdata,
     output wire        csr_we,
 
     input  wire [15:0] csr_rdata,
     input  wire        csr_read_valid,
-    input  wire        csr_write_valid,
+    input  wire        csr_write_valid
 );
 
     // Decoder outputs

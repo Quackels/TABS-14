@@ -190,7 +190,7 @@ module tb ();
     wire core_fault;
     wire core_retire;
 
-    tabs_core unit_core (
+    t    tabs_core unit_core (
         .clk(clk),
         .rst_n(rst_n),
 
@@ -203,7 +203,7 @@ module tb ();
         .halted(core_halted),
         .fault(core_fault),
         .flags(core_flags),
-        .retire(core_retire)
+        .retire(core_retire),
 
         .csr_addr(),
         .csr_wdata(),
@@ -211,10 +211,10 @@ module tb ();
 
         .csr_rdata(16'b0),
         .csr_read_valid(1'b0),
-        .csr_write_valid(1'b0),
+        .csr_write_valid(1'b0)
     );
-  
-      // Programmable processor test
+
+    // Programmable processor test
 
     reg        sys_start;
     reg        sys_prog_we;
@@ -235,16 +235,16 @@ module tb ();
     wire       sys256_halted;
     wire       sys256_fault;
 
+    // Integrated GPIO test signals
+    reg [4:0] sys_gpio_din;
+    reg [7:0] sys_gpio_bin;
+
+    wire [6:0] sys_gpio_dout;
+    wire [7:0] sys_gpio_bout;
+    wire [7:0] sys_gpio_boe;
+
     tabs_system #(
         .IMEM_DEPTH(64)
-
-        reg [4:0] sys_gpio_din;
-        reg [7:0] sys_gpio_bin;
-
-        wire [6:0] sys_gpio_dout;
-        wire [7:0] sys_gpio_bout;
-        wire [7:0] sys_gpio_boe;
-
     ) unit_system_small (
         .clk(clk),
         .rst_n(rst_n),
@@ -260,14 +260,14 @@ module tb ();
         .flags(sys64_flags),
         .halted(sys64_halted),
         .fault(sys64_fault),
-        .retire()
+        .retire(),
 
         .dedicated_in(sys_gpio_din),
         .bidir_in(sys_gpio_bin),
 
         .dedicated_out(sys_gpio_dout),
         .bidir_out(sys_gpio_bout),
-        .bidir_oe(sys_gpio_boe),
+        .bidir_oe(sys_gpio_boe)
     );
 
     tabs_system #(
@@ -287,14 +287,14 @@ module tb ();
         .flags(sys256_flags),
         .halted(sys256_halted),
         .fault(sys256_fault),
-        .retire()
+        .retire(),
 
         .dedicated_in(5'b0),
         .bidir_in(8'b0),
 
         .dedicated_out(),
         .bidir_out(),
-        .bidir_oe(),
+        .bidir_oe()
     );
 
       // GPIO controller unit test

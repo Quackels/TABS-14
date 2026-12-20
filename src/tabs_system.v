@@ -1,6 +1,6 @@
 `default_nettype none
 
-module tabs_system #(
+mmodule tabs_system #(
     parameter IMEM_DEPTH = 256
 )(
     input  wire        clk,
@@ -20,7 +20,7 @@ module tabs_system #(
     output wire [3:0]  flags,
     output wire        halted,
     output wire        fault,
-    output wire        retire
+    output wire        retire,
 
     // Protocol GPIO interface
     input  wire [4:0] dedicated_in,
@@ -28,7 +28,7 @@ module tabs_system #(
 
     output wire [6:0] dedicated_out,
     output wire [7:0] bidir_out,
-    output wire [7:0] bidir_oe,
+    output wire [7:0] bidir_oe
 );
 
     localparam [8:0] DEPTH_LIMIT = IMEM_DEPTH;
