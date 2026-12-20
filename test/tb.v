@@ -190,7 +190,7 @@ module tb ();
     wire core_fault;
     wire core_retire;
 
-    t    tabs_core unit_core (
+    tabs_core unit_core (
         .clk(clk),
         .rst_n(rst_n),
 

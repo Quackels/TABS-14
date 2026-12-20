@@ -1,6 +1,6 @@
 `default_nettype none
 
-mmodule tabs_system #(
+module tabs_system #(
     parameter IMEM_DEPTH = 256
 )(
     input  wire        clk,
