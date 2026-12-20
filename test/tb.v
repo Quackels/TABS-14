@@ -333,6 +333,32 @@ module tb ();
         .csr_read_valid(gpio_read_valid),
         .csr_write_valid(gpio_write_valid)
     );
+    // Adaptive Timing Unit test
+
+    reg        atu_csr_we;
+    reg [7:0]  atu_csr_addr;
+    reg [15:0] atu_csr_wdata;
+
+    wire [15:0] atu_csr_rdata;
+    wire        atu_read_valid;
+    wire        atu_write_valid;
+
+    wire [31:0] atu_time_now;
+
+    tabs_atu unit_atu (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .csr_we(atu_csr_we),
+        .csr_addr(atu_csr_addr),
+        .csr_wdata(atu_csr_wdata),
+
+        .csr_rdata(atu_csr_rdata),
+        .csr_read_valid(atu_read_valid),
+        .csr_write_valid(atu_write_valid),
+
+        .time_now(atu_time_now)
+    );
 
 `endif
 
