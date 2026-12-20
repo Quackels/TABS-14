@@ -30,6 +30,8 @@ async def test_atu(dut):
 
     async def reset():
 
+        dut.atu_gpio_sync.value = 0
+
         dut.atu_csr_we.value = 0
         dut.atu_csr_addr.value = 0
         dut.atu_csr_wdata.value = 0

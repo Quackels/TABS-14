@@ -4,7 +4,10 @@ module tabs_atu (
     input  wire        clk,
     input  wire        rst_n,
 
-    // Peripheral CSR interface
+    // Already synchronized GPIO inputs
+    input  wire [12:0] gpio_in_sync,
+
+    // CSR interface
     input  wire        csr_we,
     input  wire [7:0]  csr_addr,
     input  wire [15:0] csr_wdata,
@@ -17,44 +20,191 @@ module tabs_atu (
     output wire [31:0] time_now
 );
 
-    localparam ATU_TIME_LO  = 8'h10;
-    localparam ATU_TIME_HI  = 8'h11;
-    localparam ATU_SNAPSHOT = 8'h12;
+    localparam ATU_TIME_LO       = 8'h10;
+    localparam ATU_TIME_HI       = 8'h11;
+    localparam ATU_SNAPSHOT      = 8'h12;
+    localparam ATU_EDGE_CFG      = 8'h13;
+    localparam ATU_EDGE_STATUS   = 8'h14;
+    localparam ATU_EDGE_SNAPSHOT = 8'h15;
+    localparam ATU_INTERVAL_SNAP = 8'h16;
 
-    // Split counter to limit increment logic depth.
+    // Timebase
     reg [15:0] time_lo;
     reg [15:0] time_hi;
-
-    // Atomic timestamp snapshot
     reg [31:0] snapshot;
 
     assign time_now = {time_hi, time_lo};
 
+    // Edge capture configuration
+    reg [5:0] edge_cfg;
+
+    wire [3:0] pin_select = edge_cfg[3:0];
+    wire rise_enable = edge_cfg[4];
+    wire fall_enable = edge_cfg[5];
+
+    wire pin_valid = (pin_select < 4'd13);
+
+    wire selected_pin = pin_valid
+                      ? gpio_in_sync[pin_select]
+                      : 1'b0;
+
+    wire edge_enabled =
+        pin_valid && (rise_enable || fall_enable);
+
+    reg previous_pin;
+    reg edge_armed;
+
+    wire rising_edge =
+        selected_pin && !previous_pin;
+
+    wire falling_edge =
+        !selected_pin && previous_pin;
+
+    wire edge_match =
+        edge_armed && edge_enabled
+        && ((rise_enable && rising_edge)
+         || (fall_enable && falling_edge));
+
+    wire config_write =
+        csr_we && (csr_addr == ATU_EDGE_CFG);
+
+    // Captured timing information
+    reg [31:0] edge_timestamp;
+    reg [31:0] interval;
+
+    reg edge_valid;
+    reg interval_valid;
+
+    // Pipelined interval subtraction
+    reg [16:0] delta_low;
+    reg [15:0] delta_high;
+    reg delta_pending;
+
+    wire [15:0] corrected_high =
+        delta_high - {15'b0, delta_low[16]};
+
+    // Free-running timestamp counter
     always @(posedge clk) begin
 
         if (!rst_n) begin
-
-            time_lo  <= 16'b0;
-            time_hi  <= 16'b0;
-            snapshot <= 32'b0;
-
+            time_lo <= 16'b0;
+            time_hi <= 16'b0;
         end else begin
 
-            // Advance time every clock cycle.
             time_lo <= time_lo + 16'd1;
 
-            // Carry into upper counter.
             if (&time_lo)
                 time_hi <= time_hi + 16'd1;
-
-            // Capture timestamp before increment.
-            if (csr_we && csr_write_valid)
-                snapshot <= time_now;
 
         end
     end
 
-    // CSR read interface
+    // Edge detection and interval measurement
+    always @(posedge clk) begin
+
+        if (!rst_n) begin
+
+            edge_cfg       <= 6'b0;
+            previous_pin   <= 1'b0;
+            edge_armed     <= 1'b0;
+            edge_timestamp <= 32'b0;
+            interval       <= 32'b0;
+            edge_valid     <= 1'b0;
+            interval_valid <= 1'b0;
+
+            delta_low      <= 17'b0;
+            delta_high     <= 16'b0;
+            delta_pending  <= 1'b0;
+
+        end else if (config_write) begin
+
+            edge_cfg <= csr_wdata[5:0];
+
+            // Reconfiguration invalidates old measurements.
+            // Establish a new baseline before detecting edges.
+            edge_armed     <= 1'b0;
+            edge_timestamp <= 32'b0;
+            interval       <= 32'b0;
+            edge_valid     <= 1'b0;
+            interval_valid <= 1'b0;
+            delta_pending  <= 1'b0;
+
+        end else begin
+
+            previous_pin <= selected_pin;
+            edge_armed   <= edge_enabled;
+
+            delta_pending <= 1'b0;
+
+            // Complete the previous interval calculation.
+            if (delta_pending) begin
+
+                interval <= {
+                    corrected_high,
+                    delta_low[15:0]
+                };
+
+                interval_valid <= 1'b1;
+
+            end
+
+            // Capture a matching edge.
+            if (edge_match) begin
+
+                edge_timestamp <= time_now;
+
+                // Two edges are needed for an interval.
+                if (edge_valid) begin
+
+                    delta_low <=
+                        {1'b0, time_lo}
+                        - {1'b0, edge_timestamp[15:0]};
+
+                    delta_high <=
+                        time_hi - edge_timestamp[31:16];
+
+                    delta_pending <= 1'b1;
+
+                end
+
+                edge_valid <= 1'b1;
+
+            end
+        end
+    end
+
+    // Shared atomic snapshot register
+    always @(posedge clk) begin
+
+        if (!rst_n) begin
+
+            snapshot <= 32'b0;
+
+        end else if (csr_we) begin
+
+            case (csr_addr)
+
+                ATU_SNAPSHOT:
+                    snapshot <= time_now;
+
+                ATU_EDGE_SNAPSHOT:
+                    snapshot <= edge_valid
+                              ? edge_timestamp
+                              : 32'b0;
+
+                ATU_INTERVAL_SNAP:
+                    snapshot <= interval_valid
+                              ? interval
+                              : 32'b0;
+
+                default: begin
+                end
+
+            endcase
+        end
+    end
+
+    // CSR read multiplexer
     always @(*) begin
 
         csr_rdata = 16'b0;
@@ -68,17 +218,30 @@ module tabs_atu (
             ATU_TIME_HI:
                 csr_rdata = snapshot[31:16];
 
+            ATU_EDGE_CFG:
+                csr_rdata = {10'b0, edge_cfg};
+
+            ATU_EDGE_STATUS:
+                csr_rdata = {
+                    13'b0,
+                    edge_armed,
+                    interval_valid,
+                    edge_valid
+                };
+
             default:
                 csr_read_valid = 1'b0;
 
         endcase
     end
 
-    // Only the snapshot command is writable.
+    // CSR write validation
     assign csr_write_valid =
-        (csr_addr == ATU_SNAPSHOT);
+           (csr_addr == ATU_SNAPSHOT)
+        || (csr_addr == ATU_EDGE_CFG)
+        || (csr_addr == ATU_EDGE_SNAPSHOT)
+        || (csr_addr == ATU_INTERVAL_SNAP);
 
-    // Reserved for future ATU registers.
-    wire _unused = &{csr_wdata, 1'b0};
+    wire _unused = &{csr_wdata[15:6], 1'b0};
 
 endmodule

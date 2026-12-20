@@ -297,7 +297,7 @@ module tb ();
         .bidir_oe()
     );
 
-      // GPIO controller unit test
+    // GPIO controller unit test
 
     reg [4:0] gpio_din;
     reg [7:0] gpio_bin;
@@ -333,7 +333,10 @@ module tb ();
         .csr_read_valid(gpio_read_valid),
         .csr_write_valid(gpio_write_valid)
     );
-    // Adaptive Timing Unit test
+
+        // Adaptive Timing Unit test
+
+    reg [12:0] atu_gpio_sync;
 
     reg        atu_csr_we;
     reg [7:0]  atu_csr_addr;
@@ -349,6 +352,8 @@ module tb ();
         .clk(clk),
         .rst_n(rst_n),
 
+        .gpio_in_sync(atu_gpio_sync),
+
         .csr_we(atu_csr_we),
         .csr_addr(atu_csr_addr),
         .csr_wdata(atu_csr_wdata),
@@ -360,6 +365,6 @@ module tb ();
         .time_now(atu_time_now)
     );
 
-`endif
-
-endmodule
+    `endif
+ 
+ endmodule
