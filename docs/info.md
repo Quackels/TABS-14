@@ -9,21 +9,49 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-TABS-14 (Timing-Adaptive Bit Sequencer) is a
-programmable protocol emulation ASIC currently
-under development.
+TABS-14 (Timing-Adaptive Bit Sequencer) is a programmable
+16-bit protocol-emulation processor with a hardware
+Adaptive Timing Unit (ATU).
 
-The proposed architecture uses a custom instruction
-set for deterministic timing, bit manipulation,
-programmable GPIO and event-driven execution.
+The ATU provides edge timestamping, interval measurement,
+fixed-point period estimation, deadline scheduling and
+adaptive fractional event generation.
+
+The current physical configuration includes 64
+programmable 32-bit instructions.
 
 ## How to test
 
-The processor is currently under development.
-The initial Verilog template can be tested using
-the Tiny Tapeout simulation workflow.t
+Run the repository's cocotb simulation tests.
+
+The physical interface test uploads instructions through
+the external chip pins and verifies CPU execution,
+GPIO operation, hardware deadlines and adaptive timing.
+
+### Host programming mode
+
+Set HOST_MODE high while the CPU is halted.
+
+Each instruction is uploaded in a five-byte frame:
+address, instruction byte 3, byte 2, byte 1, byte 0.
+
+Present bytes on the bidirectional pins and assert LOAD
+for each receiving clock cycle.
+
+In host mode, START_SEL selects either processor
+status (low) or the program counter (high).
+
+Return HOST_MODE low and pulse START_SEL for one
+clock cycle to begin execution.
+
+During runtime, the bidirectional pins operate as GPIO.
+ATU_EVENT exposes deadline and fractional scheduling
+event pulses.
+
+Host controls and programming data must meet clock
+setup and hold requirements.
 
 ## External hardware
 
-Tiny Tapeout demo board.
-Additional hardware requirements are TBD. 
+Tiny Tapeout demo board and a host capable of driving
+the synchronous programming interface.

@@ -11,6 +11,7 @@ module tabs_gpio (
     output wire [6:0]  dedicated_out,
     output wire [7:0]  bidir_out,
     output wire [7:0]  bidir_oe,
+    output wire [12:0] input_synced,
 
     // CSR interface
     input  wire        csr_we,
@@ -38,6 +39,8 @@ module tabs_gpio (
     // Two-stage input synchronizer
     reg [12:0] input_meta;
     reg [12:0] input_sync;
+
+    assign input_synced = input_sync;
 
     always @(posedge clk) begin
 

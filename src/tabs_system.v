@@ -28,7 +28,9 @@ module tabs_system #(
 
     output wire [6:0] dedicated_out,
     output wire [7:0] bidir_out,
-    output wire [7:0] bidir_oe
+    output wire [7:0] bidir_oe,
+    output wire deadline_pulse,
+    output wire fractional_pulse
 );
 
     localparam [8:0] DEPTH_LIMIT = IMEM_DEPTH;
@@ -83,6 +85,33 @@ module tabs_system #(
     wire csr_read_valid;
     wire csr_write_valid;
 
+
+    // Peripheral address decoding.
+    wire gpio_select = (csr_addr[7:4] == 4'h0);
+    wire atu_select  = (csr_addr[7:4] == 4'h1);
+
+    wire [15:0] gpio_rdata;
+    wire gpio_read_valid;
+    wire gpio_write_valid;
+
+    wire [15:0] atu_rdata;
+    wire atu_read_valid;
+    wire atu_write_valid;
+
+    wire [12:0] gpio_synced;
+
+    assign csr_rdata =
+        gpio_select ? gpio_rdata :
+        atu_select  ? atu_rdata  : 16'b0;
+
+    assign csr_read_valid =
+        (gpio_select && gpio_read_valid)
+        || (atu_select && atu_read_valid);
+
+    assign csr_write_valid =
+        (gpio_select && gpio_write_valid)
+        || (atu_select && atu_write_valid);
+
     // GPIO peripheral
     tabs_gpio gpio (
         .clk(clk),
@@ -95,13 +124,35 @@ module tabs_system #(
         .bidir_out(bidir_out),
         .bidir_oe(bidir_oe),
 
-        .csr_we(csr_we),
+        .input_synced(gpio_synced),
+
+        .csr_we(csr_we && gpio_select),
         .csr_addr(csr_addr),
         .csr_wdata(csr_wdata),
 
-        .csr_rdata(csr_rdata),
-        .csr_read_valid(csr_read_valid),
-        .csr_write_valid(csr_write_valid)
+        .csr_rdata(gpio_rdata),
+        .csr_read_valid(gpio_read_valid),
+        .csr_write_valid(gpio_write_valid)
+    );
+
+    // Adaptive Timing Unit
+    tabs_atu atu (
+        .clk(clk),
+        .rst_n(rst_n),
+
+        .gpio_in_sync(gpio_synced),
+
+        .csr_we(csr_we && atu_select),
+        .csr_addr(csr_addr),
+        .csr_wdata(csr_wdata),
+
+        .csr_rdata(atu_rdata),
+        .csr_read_valid(atu_read_valid),
+        .csr_write_valid(atu_write_valid),
+
+        .time_now(),
+        .deadline_pulse(deadline_pulse),
+        .fractional_pulse(fractional_pulse)
     );
 
     // Processor core
