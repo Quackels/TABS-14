@@ -18,7 +18,8 @@ module tabs_atu (
 
     // Live timestamp
     output wire [31:0] time_now,
-    output reg         deadline_pulse
+    output reg         deadline_pulse,
+    output reg         fractional_pulse
 );
 
     localparam ATU_TIME_LO       = 8'h10;
@@ -34,6 +35,8 @@ module tabs_atu (
     localparam ATU_DEADLINE_STATUS = 8'h1A; 
     localparam ATU_PERIOD_STATUS = 8'h1B;
     localparam ATU_PERIOD_SNAP   = 8'h1C;
+    localparam ATU_FRAC_CMD      = 8'h1D;
+    localparam ATU_FRAC_STATUS   = 8'h1E;
 
     // Timebase
     reg [15:0] time_lo;
@@ -463,6 +466,149 @@ module tabs_atu (
         end
     end
 
+
+    // Adaptive fractional event scheduler
+    reg frac_active;
+    reg frac_adaptive;
+    reg frac_rejected;
+
+    reg [31:0] frac_fixed_period;
+    reg [7:0] frac_phase;
+
+    // Split countdown supports up to 2^24 cycles.
+    reg [15:0] frac_remaining_lo;
+    reg [8:0] frac_remaining_hi;
+
+    wire frac_command =
+        csr_we && (csr_addr == ATU_FRAC_CMD);
+
+    wire [31:0] frac_period =
+        frac_adaptive
+        ? period_estimate
+        : frac_fixed_period;
+
+    wire frac_start_valid =
+        period_valid
+        && (period_estimate[31:8] >= 24'd2);
+
+    wire frac_reload_valid =
+        period_valid
+        && (frac_period[31:8] >= 24'd2);
+
+    // Accumulate fractional timing remainder.
+    wire [8:0] frac_sum =
+        {1'b0, frac_phase}
+        + {1'b0, frac_period[7:0]};
+
+    // Split integer addition with fractional carry.
+    wire [15:0] frac_reload_lo =
+        frac_period[23:8] + {15'b0, frac_sum[8]};
+
+    wire frac_reload_carry =
+        frac_sum[8] && (&frac_period[23:8]);
+
+    wire [8:0] frac_reload_hi =
+        {1'b0, frac_period[31:24]}
+        + {8'b0, frac_reload_carry};
+
+    wire frac_due =
+        (frac_remaining_hi == 9'b0)
+        && (frac_remaining_lo == 16'd1);
+
+    always @(posedge clk) begin
+
+        if (!rst_n || config_write) begin
+
+            frac_active       <= 1'b0;
+            frac_adaptive     <= 1'b0;
+            frac_rejected     <= 1'b0;
+            fractional_pulse  <= 1'b0;
+
+            frac_fixed_period <= 32'b0;
+            frac_phase        <= 8'b0;
+
+            frac_remaining_lo <= 16'b0;
+            frac_remaining_hi <= 9'b0;
+
+        end else begin
+
+            fractional_pulse <= 1'b0;
+
+            if (frac_command && csr_wdata[1]) begin
+
+                // Stop scheduler.
+                frac_active   <= 1'b0;
+                frac_adaptive <= 1'b0;
+                frac_rejected <= 1'b0;
+
+            end else if (frac_command &&
+                         csr_wdata[0]) begin
+
+                // Start or restart scheduler.
+                frac_active   <= 1'b0;
+                frac_adaptive <= 1'b0;
+                frac_rejected <= 1'b0;
+
+                if (frac_start_valid) begin
+
+                    frac_active <= 1'b1;
+                    frac_adaptive <= csr_wdata[2];
+
+                    frac_fixed_period <= period_estimate;
+                    frac_phase <= period_estimate[7:0];
+
+                    frac_remaining_lo <=
+                        period_estimate[23:8];
+
+                    frac_remaining_hi <=
+                        {1'b0, period_estimate[31:24]};
+
+                end else begin
+
+                    frac_rejected <= 1'b1;
+
+                end
+
+            end else if (frac_active) begin
+
+                if (frac_due) begin
+
+                    fractional_pulse <= 1'b1;
+
+                    if (frac_reload_valid) begin
+
+                        // Keep accumulated fractional phase.
+                        frac_phase <= frac_sum[7:0];
+
+                        frac_remaining_lo <=
+                            frac_reload_lo;
+
+                        frac_remaining_hi <=
+                            frac_reload_hi;
+
+                    end else begin
+
+                        frac_active <= 1'b0;
+                        frac_rejected <= 1'b1;
+
+                    end
+
+                end else begin
+
+                    frac_remaining_lo <=
+                        frac_remaining_lo - 16'd1;
+
+                    if (frac_remaining_lo == 16'b0)
+                        frac_remaining_hi <=
+                            frac_remaining_hi - 9'd1;
+
+                end
+
+            end
+
+        end
+    end
+
     // CSR read multiplexer
     always @(*) begin
 
@@ -502,6 +648,14 @@ module tabs_atu (
                     deadline_armed
                 };
 
+            ATU_FRAC_STATUS:
+                csr_rdata = {
+                    13'b0,
+                    frac_rejected,
+                    frac_adaptive,
+                    frac_active
+                };
+
             ATU_PERIOD_STATUS:
                 csr_rdata = {
                     12'b0,
@@ -526,7 +680,8 @@ module tabs_atu (
         || (csr_addr == ATU_DEADLINE_LO)
         || (csr_addr == ATU_DEADLINE_HI)
         || (csr_addr == ATU_DEADLINE_CMD)
-        || (csr_addr == ATU_PERIOD_SNAP);
+        || (csr_addr == ATU_PERIOD_SNAP)
+        || (csr_addr == ATU_FRAC_CMD);
 
     wire _unused = &{csr_wdata[15:6], 1'b0};
 

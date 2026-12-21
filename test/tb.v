@@ -348,6 +348,7 @@ module tb ();
 
     wire [31:0] atu_time_now;
     wire atu_deadline_pulse;
+    wire atu_fractional_pulse;
 
     tabs_atu unit_atu (
         .clk(clk),
@@ -364,7 +365,8 @@ module tb ();
         .csr_write_valid(atu_write_valid),
 
         .time_now(atu_time_now),
-        .deadline_pulse(atu_deadline_pulse)
+        .deadline_pulse(atu_deadline_pulse),
+        .fractional_pulse(atu_fractional_pulse)
     );
 
     `endif
