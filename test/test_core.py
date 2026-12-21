@@ -250,18 +250,126 @@ async def test_core(dut):
 
     dut._log.info("PASS: Reset recovery")
 
-    # TEST 7: Unimplemented timing hardware
+    # TEST 7: Deterministic timing hardware
 
     await start()
 
+    # Initialize R1 to three.
     await step(
-        (0x30 << 26) | 10,
-        0,
-        0,
-        halted=1,
-        fault=1
+        imm(0x28, 1, 0, 3),
+        1,
+        0
     )
 
-    dut._log.info("PASS: Unsupported instruction fault")
+    await step(
+        imm(0x29, 0, 1, 3),
+        2,
+        0xA
+    )
+
+    # WAIT 0 behaves like NOP.
+    await step(
+        (0x30 << 26),
+        3,
+        0xA
+    )
+
+    # WAIT 5 retires and inserts five idle cycles.
+    await step(
+        (0x30 << 26) | 5,
+        4,
+        0xA
+    )
+
+    # Present HALT while the CPU is waiting.
+    # It must not execute during the countdown.
+    dut.core_instr.value = 0x04000000
+    dut.core_instr_valid.value = 1
+
+    for _ in range(5):
+
+        await Timer(1, unit="ns")
+
+        assert int(dut.core_retire.value) == 0
+
+        await tick()
+
+        assert int(dut.core_pc.value) == 4
+        assert int(dut.core_halted.value) == 0
+        assert int(dut.core_fault.value) == 0
+        assert int(dut.core_flags.value) == 0xA
+
+    await step(
+        0x00000000,
+        5,
+        0xA
+    )
+
+    dut._log.info("PASS: Immediate wait timing")
+
+    # WAITR R1: three idle cycles.
+    await step(
+        (0x31 << 26) | (1 << 20),
+        6,
+        0xA
+    )
+
+    dut.core_instr.value = 0x00000000
+
+    for _ in range(3):
+
+        await Timer(1, unit="ns")
+
+        assert int(dut.core_retire.value) == 0
+
+        await tick()
+
+        assert int(dut.core_pc.value) == 6
+
+    await step(
+        0x00000000,
+        7,
+        0xA
+    )
+
+    dut._log.info("PASS: Register wait timing")
+
+    # TEST 8: Countdown borrow across 16-bit boundary.
+
+    await step(
+        (0x30 << 26) | 65537,
+        8,
+        0xA
+    )
+
+    await tick()
+    await tick()
+
+    assert int(
+        dut.unit_core.wait_remaining_hi.value
+    ) == 0
+
+    assert int(
+        dut.unit_core.wait_remaining_lo.value
+    ) == 65535
+
+    assert int(dut.core_pc.value) == 8
+
+    dut._log.info("PASS: Split countdown arithmetic")
+
+    # TEST 9: Reset cancels an active wait.
+
+    await reset()
+    await start()
+
+    await step(
+        0x00000000,
+        1,
+        0
+    )
+
+    dut._log.info("PASS: Wait reset recovery")
+
+    await reset()
 
     dut._log.info("ALL TABS-14 CPU CORE TESTS PASSED")

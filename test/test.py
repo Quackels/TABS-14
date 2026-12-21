@@ -273,6 +273,47 @@ async def test_project(dut):
 
     dut._log.info("PASS: Autonomous external timing adaptation")
 
+    # TEST 6: Deterministic GPIO timing.
+
+    await reset()
+
+    await load_program([
+        movi(1, 1),
+        movi(2, 3),
+
+        wrcsr(0x03, 1),       # Set GPIO
+        (0x30 << 26) | 5,    # WAIT 5
+
+        wrcsr(0x04, 1),       # Clear GPIO
+        (0x31 << 26) | (2 << 20),  # WAITR R2
+
+        wrcsr(0x03, 1),       # Set GPIO
+        HALT,
+    ])
+
+    await start()
+
+    transitions = []
+    previous = 0
+
+    for cycle in range(20):
+
+        await tick()
+
+        current = int(dut.uo_out.value) & 1
+
+        if current != previous:
+
+            transitions.append(cycle)
+            previous = current
+
+    assert transitions == [2, 9, 14]
+
+    assert await status() & 0xC0 == 0x40
+    assert await pc() == 8
+
+    dut._log.info("PASS: Deterministic GPIO timing")
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")

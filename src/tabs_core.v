@@ -48,6 +48,7 @@ module tabs_core (
     wire csr_write_en;
     wire wait_imm_en;
     wire wait_reg_en;
+    wire [25:0] wait_count;
 
     wire dec_halt;
     wire illegal;
@@ -65,13 +66,46 @@ module tabs_core (
     wire unsupported;
     wire bad_instruction;
 
-    // Timing instructions are not implemented yet.
     // Invalid CSR accesses generate a processor fault.
     assign unsupported =
-           wait_imm_en
-        || wait_reg_en
-        || (csr_read_en && !csr_read_valid)
+           (csr_read_en && !csr_read_valid)
         || (csr_write_en && !csr_write_valid);
+
+    // Deterministic instruction timing.
+    reg [15:0] wait_remaining_lo;
+    reg [9:0] wait_remaining_hi;
+
+    wire wait_active =
+        (wait_remaining_lo != 16'b0)
+        || (wait_remaining_hi != 10'b0);
+
+    wire [25:0] wait_value =
+        wait_imm_en ? wait_count : {10'b0, reg_a};
+
+    always @(posedge clk) begin
+
+        if (!rst_n) begin
+
+            wait_remaining_lo <= 16'b0;
+            wait_remaining_hi <= 10'b0;
+
+        end else if (wait_active) begin
+
+            wait_remaining_lo <=
+                wait_remaining_lo - 16'd1;
+
+            if (wait_remaining_lo == 16'b0)
+                wait_remaining_hi <=
+                    wait_remaining_hi - 10'd1;
+
+        end else if (retire &&
+                     (wait_imm_en || wait_reg_en)) begin
+
+            wait_remaining_lo <= wait_value[15:0];
+            wait_remaining_hi <= wait_value[25:16];
+
+        end
+    end
 
     assign bad_instruction = illegal
                            || unsupported;
@@ -81,7 +115,8 @@ module tabs_core (
     assign retire = rst_n
                  && !halted
                  && instr_valid
-                 && !bad_instruction;
+                 && !bad_instruction
+                 && !wait_active;
     
     assign csr_we = retire && csr_write_en;
     assign csr_wdata = reg_a;
@@ -115,7 +150,7 @@ module tabs_core (
 
         .wait_imm_en(wait_imm_en),
         .wait_reg_en(wait_reg_en),
-        .wait_count(),
+        .wait_count(wait_count),
 
         .halt(dec_halt),
         .illegal(illegal)
@@ -201,7 +236,7 @@ module tabs_core (
 
         end
 
-        else if (instr_valid) begin
+        else if (instr_valid && !wait_active) begin
 
             if (bad_instruction) begin
                 halted <= 1'b1;
