@@ -56,3 +56,22 @@ cycles. Account for the instruction's own execution cycle when designing timing.
 
 The physical interface simulation assembles examples/timed_gpio.asm and
 uploads its words through the same pin-level program loader as the other tests.
+
+## UART transmitter example
+
+```sh
+python3 tools/assembler.py examples/uart_tx.asm
+python3 tools/assembler.py examples/uart_tx.asm --format frames -o uart_tx.frames
+```
+
+The 17-word program transmits one byte (UART_BYTE, initially 0x55) on
+dedicated output uo[0], 8 data bits LSB first, no parity, one stop bit.
+The bit cell is exactly 434 CPU clocks, corresponding to about
+115207 baud at a 50 MHz clock. The WAIT constants account for instruction
+execution overhead. The demo writes the GPIO output register, so other
+GPIO output bits are cleared during transmission. No UART-specific RTL
+is required. The receiving side and host physical loader are separate
+future development milestones.
+
+The pin-interface simulation checks every clock cycle of five payloads
+(0x55, 0x00, 0xFF, 0xA5, 0x81), including start and stop bits and idle.

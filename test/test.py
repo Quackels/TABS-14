@@ -311,6 +311,57 @@ async def test_project(dut):
 
     dut._log.info("PASS: Deterministic GPIO timing")
 
+    # TEST 7: Software-defined UART TX (8N1).
+    # Sample every clock, not just bit centers.
+    # This is a physical-pin test and also runs at gate level.
+    bit_cycles = 434
+    start_cycle = 439
+    template = (REPO_ROOT / "examples" / "uart_tx.asm").read_text()
+    assert template.count(".equ UART_BYTE, 0x55") == 1
+
+    for payload in (0x55, 0x00, 0xFF, 0xA5, 0x81):
+
+        await reset()
+
+        source = template.replace(
+            ".equ UART_BYTE, 0x55",
+            f".equ UART_BYTE, 0x{payload:02X}"
+        )
+        words = assemble(source)
+        await load_program(words)
+        await start()
+
+        trace = []
+        for _ in range(start_cycle + 11 * bit_cycles + 4):
+            await tick()
+            trace.append(int(dut.uo_out.value) & 1)
+
+        # Establish a full idle-high interval before the frame.
+        assert trace[:3] == [0] * 3
+        assert trace[3:start_cycle] == [1] * (start_cycle - 3)
+
+        # Independent UART frame expectation.
+        frame = [0] + [(payload >> i) & 1 for i in range(8)] + [1]
+
+        for i, bit in enumerate(frame):
+            begin = start_cycle + i * bit_cycles
+            end = begin + bit_cycles
+            assert trace[begin:end] == [bit] * bit_cycles, (
+                f"UART TX 0x{payload:02X}, bit {i}: timing/data error"
+            )
+
+        # Decode the pin samples like a UART receiver.
+        decoded = sum(
+            trace[start_cycle + (i + 1) * bit_cycles + bit_cycles // 2] << i
+            for i in range(8)
+        )
+        assert decoded == payload
+        assert all(trace[start_cycle + 10 * bit_cycles:])
+        assert await status() & 0xC0 == 0x40
+        assert await pc() == len(words)
+
+        dut._log.info(f"PASS: UART TX 0x{payload:02X}, 434 cycles/bit")
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")
