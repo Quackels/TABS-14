@@ -102,3 +102,37 @@ The pin-interface test exercises five nominal payloads, faster and slower
 senders (426 and 442 clocks per bit), startup with RX low, recovery from
 a short false start, and a low stop bit. These are directed cases, not a
 complete tolerance characterization.
+
+## SPI master example
+
+```sh
+python3 tools/assembler.py examples/spi_master.asm
+python3 tools/assembler.py examples/spi_master.asm --format frames -o spi_master.frames
+```
+
+The program makes one full-duplex SPI mode 0 (CPOL=0, CPHA=0) transfer,
+MSB first. Change SPI_BYTE to select the transmitted byte. Pin mapping:
+
+| Pin | Function |
+|---|---|
+| uo[0] | SCK (idle low) |
+| uo[1] | MOSI |
+| uo[2] | CS_N (active low) |
+| ui[0] | MISO |
+| uio[7:0] | Received byte, driven after chip select is released |
+
+The result bus is enabled in runtime mode; do not externally drive it.
+SCK has a 50-clock period (25 clocks high and 25 low), or 1 MHz at a
+50 MHz CPU clock. MOSI is established before each rising edge. The program
+reads MISO two CPU clocks after the rising edge through the two-stage
+GPIO synchronizer. CS_N is held active for 25 clocks before the first
+rising edge and after the final falling edge. Both data-dependent transmit
+paths take equal time. CS_N is low during reset until the program sets
+it high; there is no SCK activity in that interval. Reset/reload is
+required for a new transaction.
+
+The physical-pin test independently drives slave MISO on falling edges,
+decodes MOSI on rising edges, checks every SCK transition and CS timing,
+and verifies both transferred bytes for five different TX/RX pairs.
+This example does not implement other SPI modes, continuous multi-byte
+transfers, or a dedicated SPI RTL peripheral.

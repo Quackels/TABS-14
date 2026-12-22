@@ -436,6 +436,99 @@ async def test_project(dut):
             f"initial_low={initial_low}, glitch={glitch}, bad_stop={bad_stop}"
         )
 
+    # TEST 9: Software-defined full-duplex SPI master (mode 0).
+    # A pin-level slave supplies MISO on the low phase, independently
+    # receives MOSI on the rising edge, and checks exact clock timing.
+    spi_template = (REPO_ROOT / "examples" / "spi_master.asm").read_text()
+    assert spi_template.count(".equ SPI_BYTE, 0xA5") == 1
+
+    for tx, rx in (
+        (0xA5, 0x3C), (0x00, 0xFF), (0xFF, 0x00),
+        (0x81, 0x96), (0x5A, 0x69),
+    ):
+
+        await reset()
+        source = spi_template.replace(
+            ".equ SPI_BYTE, 0xA5",
+            f".equ SPI_BYTE, 0x{tx:02X}"
+        )
+        words = assemble(source)
+        await load_program(words)
+        await start()
+
+        idle_seen = False
+        select_cycle = None
+        release_cycle = None
+        rising = []
+        falling = []
+        received_by_slave = 0
+        previous = int(dut.uo_out.value) & 7
+        miso_bits = [(rx >> i) & 1 for i in range(7, -1, -1)]
+
+        for cycle in range(500):
+
+            await tick()
+
+            pins = int(dut.uo_out.value) & 7
+            sck = pins & 1
+            mosi = (pins >> 1) & 1
+            cs = (pins >> 2) & 1
+            old_sck = previous & 1
+            old_mosi = (previous >> 1) & 1
+            old_cs = (previous >> 2) & 1
+
+            if cs:
+                idle_seen = True
+                assert sck == 0, "SPI clock active while deselected"
+
+            if idle_seen and old_cs and not cs:
+                assert select_cycle is None
+                assert sck == 0
+                select_cycle = cycle
+                dut.ui_in.value = miso_bits[0]
+
+            if sck or old_sck:
+                assert mosi == old_mosi, "MOSI changed outside low phase"
+
+            if sck and not old_sck:
+                assert select_cycle is not None and not cs
+                assert release_cycle is None
+                rising.append(cycle)
+                received_by_slave = (received_by_slave << 1) | mosi
+
+            if old_sck and not sck:
+                assert select_cycle is not None and not cs
+                falling.append(cycle)
+                # The independent slave shifts its next bit on falling edges.
+                if len(falling) < 8:
+                    dut.ui_in.value = miso_bits[len(falling)]
+
+            if select_cycle is not None and cs and not old_cs:
+                assert release_cycle is None
+                assert len(rising) == len(falling) == 8
+                release_cycle = cycle
+
+            if release_cycle is None:
+                assert int(dut.uio_out.value) == 0
+
+            previous = pins
+
+        assert select_cycle is not None and release_cycle is not None
+        assert rising == [select_cycle + 25 + 50*i for i in range(8)]
+        assert falling == [select_cycle + 50 + 50*i for i in range(8)]
+        assert release_cycle == select_cycle + 425
+        assert received_by_slave == tx, "SPI MOSI data mismatch"
+        assert int(dut.uio_out.value) == rx, "SPI MISO data mismatch"
+        assert int(dut.uio_oe.value) == 0xFF
+        assert int(dut.uo_out.value) & 7 == 4  # CS high; SCK and MOSI low
+        assert await status() & 0xC0 == 0x40
+        assert await pc() == len(words)
+
+        dut._log.info(
+            f"PASS: SPI mode 0 TX=0x{tx:02X}, RX=0x{rx:02X}, "
+            "50 clocks/bit, 25 clocks high/low"
+        )
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")
