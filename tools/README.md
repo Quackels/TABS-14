@@ -70,8 +70,35 @@ The bit cell is exactly 434 CPU clocks, corresponding to about
 115207 baud at a 50 MHz clock. The WAIT constants account for instruction
 execution overhead. The demo writes the GPIO output register, so other
 GPIO output bits are cleared during transmission. No UART-specific RTL
-is required. The receiving side and host physical loader are separate
-future development milestones.
+is required. The host physical loader is a separate future milestone.
 
 The pin-interface simulation checks every clock cycle of five payloads
 (0x55, 0x00, 0xFF, 0xA5, 0x81), including start and stop bits and idle.
+
+## UART receiver example
+
+```sh
+python3 tools/assembler.py examples/uart_rx.asm
+python3 tools/assembler.py examples/uart_rx.asm --format frames -o uart_rx.frames
+```
+
+The receiver accepts one 8N1 frame on dedicated input ui[0] and halts.
+Drive RX high before transmitting. The decoded byte appears on uio[7:0]
+(all eight bidirectional pins are enabled as outputs in runtime mode).
+Dedicated output uo[0] indicates a valid byte; uo[1] indicates a framing
+error (low stop bit). Both flags remain low while waiting and receiving.
+On a framing error the result bus stays zero. Reset and reload to receive
+another frame. Do not externally drive the result pins in runtime mode.
+
+This is a fixed-rate software receiver: polling detects the start bit,
+a half-bit delay rejects short false starts, and exactly 434 clock cycles
+separate subsequent data and stop samples. GPIO's two-stage synchronizer
+and the three-instruction polling loop introduce a small start-alignment
+delay. Balanced branches keep sampling independent of the data value.
+At 50 MHz the nominal rate is about 115207 baud. No UART-specific RTL is
+required; this is a baseline for future ATU-assisted timing comparisons.
+
+The pin-interface test exercises five nominal payloads, faster and slower
+senders (426 and 442 clocks per bit), startup with RX low, recovery from
+a short false start, and a low stop bit. These are directed cases, not a
+complete tolerance characterization.

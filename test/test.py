@@ -362,6 +362,80 @@ async def test_project(dut):
 
         dut._log.info(f"PASS: UART TX 0x{payload:02X}, 434 cycles/bit")
 
+    # TEST 8: Software-defined UART RX (8N1).
+    # Drive external serial frames through the physical RX pin.
+    rx_source = (REPO_ROOT / "examples" / "uart_rx.asm").read_text()
+    rx_words = assemble(rx_source)
+
+    async def drive_rx(level, cycles):
+
+        dut.ui_in.value = level
+
+        for _ in range(cycles):
+            await tick()
+
+    # (payload, clocks/bit, idle clocks, initial-low, glitch, bad-stop)
+    rx_cases = [
+        (0x00, 434, 80, False, False, False),
+        (0xFF, 434, 81, False, False, False),
+        (0x55, 434, 82, False, False, False),
+        (0xA5, 434, 83, False, False, False),
+        (0x81, 434, 84, False, False, False),
+        (0x96, 426, 85, False, False, False),  # Faster sender
+        (0x69, 442, 86, False, False, False),  # Slower sender
+        (0xC3, 434, 87, True, True, False),    # Idle qualification and glitch
+        (0x5A, 434, 88, False, False, True),  # Invalid stop bit
+    ]
+
+    for payload, period, idle, initial_low, glitch, bad_stop in rx_cases:
+
+        await reset()
+        await load_program(rx_words)
+        await start()
+
+        if initial_low:
+            await drive_rx(0, 500)
+            assert int(dut.uo_out.value) & 3 == 0
+            assert int(dut.uio_out.value) == 0
+
+        await drive_rx(1, idle)
+        assert int(dut.uio_oe.value) == 0xFF
+        assert int(dut.uo_out.value) & 3 == 0
+
+        if glitch:
+            await drive_rx(0, 32)
+            await drive_rx(1, 300)
+            assert int(dut.uo_out.value) & 3 == 0
+            assert int(dut.uio_out.value) == 0
+
+        frame = [0] + [(payload >> i) & 1 for i in range(8)]
+
+        for bit in frame:
+            await drive_rx(bit, period)
+            # Data and flags must not be published before the stop bit.
+            assert int(dut.uo_out.value) & 3 == 0
+            assert int(dut.uio_out.value) == 0
+
+        await drive_rx(0 if bad_stop else 1, period)
+        await drive_rx(1, 32)
+
+        expected_flags = 2 if bad_stop else 1
+        expected_data = 0 if bad_stop else payload
+
+        assert int(dut.uio_oe.value) == 0xFF
+        assert int(dut.uo_out.value) & 3 == expected_flags, (
+            f"UART RX 0x{payload:02X}, {period} cycles/bit: flag error"
+        )
+        assert int(dut.uio_out.value) == expected_data, (
+            f"UART RX 0x{payload:02X}, {period} cycles/bit: data error"
+        )
+        assert await status() & 0xC0 == 0x40
+
+        dut._log.info(
+            f"PASS: UART RX 0x{payload:02X}, {period} cycles/bit, "
+            f"initial_low={initial_low}, glitch={glitch}, bad_stop={bad_stop}"
+        )
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")
