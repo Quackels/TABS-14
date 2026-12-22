@@ -19,6 +19,9 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Run assembler tests
+        run: python -m unittest discover -s tools -p 'test_assembler.py' -v
+
       - name: Install Python packages
         shell: bash
         run: pip install -r test/requirements.txt

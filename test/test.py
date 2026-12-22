@@ -1,6 +1,13 @@
 import cocotb
 from cocotb.triggers import Timer
 
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+from tools.assembler import assemble
+
 
 HALT = 0x04000000
 ILLEGAL = 0xFC000000
@@ -277,19 +284,9 @@ async def test_project(dut):
 
     await reset()
 
-    await load_program([
-        movi(1, 1),
-        movi(2, 3),
-
-        wrcsr(0x03, 1),       # Set GPIO
-        (0x30 << 26) | 5,    # WAIT 5
-
-        wrcsr(0x04, 1),       # Clear GPIO
-        (0x31 << 26) | (2 << 20),  # WAITR R2
-
-        wrcsr(0x03, 1),       # Set GPIO
-        HALT,
-    ])
+    # Assemble source code instead of manually encoding this program.
+    source = (REPO_ROOT / "examples" / "timed_gpio.asm").read_text()
+    await load_program(assemble(source))
 
     await start()
 
