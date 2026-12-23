@@ -136,3 +136,43 @@ decodes MOSI on rising edges, checks every SCK transition and CS timing,
 and verifies both transferred bytes for five different TX/RX pairs.
 This example does not implement other SPI modes, continuous multi-byte
 transfers, or a dedicated SPI RTL peripheral.
+
+## I2C write master example
+
+```sh
+python3 tools/assembler.py examples/i2c_master.asm
+python3 tools/assembler.py examples/i2c_master.asm --format frames -o i2c_master.frames
+```
+
+The 63-word program sends START, a 7-bit address plus write bit, a slave
+ACK, one data byte, another ACK, and STOP. Change ADDRESS_BYTE (address
+shifted left by one; bit 0 must be zero) and DATA_BYTE to select the target
+and payload. Defaults: address 0x50, payload 0xA5.
+
+| Pin | Function |
+|---|---|
+| uio[0] | SCL (bidirectional open drain) |
+| uio[1] | SDA (bidirectional open drain) |
+| uo[0] | Both bytes acknowledged |
+| uo[1] | Address or data NACK |
+
+Use external pull-ups appropriate to the I/O supply voltage and bus
+capacitance. Both output latches remain low; the program pulls a wire low
+by enabling its driver and releases it by disabling the driver. No pin
+ever actively drives high. A NACK terminates the transaction with STOP;
+an address NACK prevents the payload from being sent.
+
+The program holds SCL low and high for at least 250 CPU clocks each,
+targeting approximately 100 kHz at a 50 MHz CPU clock (slightly slower
+due to instruction overhead, polling and bus rise time). It polls the
+synchronized physical SCL input before every high phase, ACK and STOP,
+so a slave can stretch the clock. The testbench models ideal pull-ups
+and a slave that changes ACK on the falling edge. It checks the actual
+bus edges, all transmitted bits, both ACK/NACK paths and stretching
+during a data bit, an ACK and STOP.
+
+This is a single-master, one-data-byte write demonstration. It does not
+implement reads, repeated START, multi-master arbitration or timeout
+recovery. A device holding SCL low indefinitely will stall the program.
+Run the program from reset for each transaction. Actual electrical rise
+times and bus speed must be validated on the fabricated hardware.

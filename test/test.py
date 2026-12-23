@@ -42,6 +42,91 @@ def wrcsr(addr, ra):
     return (0x04 << 26) | (ra << 20) | addr
 
 
+class I2CSlave:
+    """Resolve two open-drain wires with pull-ups and an independent slave."""
+
+    def __init__(self, acks, stretch_after=None, stretch_cycles=0):
+        self.acks = acks
+        self.stretch_after = stretch_after
+        self.stretch_cycles = stretch_cycles
+        self.stretching = False
+        self.release_requested = None
+        self.stretched = None
+        self.master_oe = 0
+        self.slave_sda_low = False
+        self.levels = 3  # Both pull-ups high
+        self.starts = []
+        self.stops = []
+        self.rises = []
+        self.falls = []
+        self.bits = []
+
+    def observe(self, cycle, oe, out):
+        # A push-pull high drive is not valid on an I2C bus.
+        assert out & 3 == 0
+        assert oe & ~3 == 0
+        old_scl = bool(self.levels & 1)
+        old_sda = bool(self.levels & 2)
+
+        # Begin stretching during a low phase, before the master releases SCL.
+        if (oe & 1 and not self.master_oe & 1
+                and len(self.rises) == self.stretch_after
+                and self.release_requested is None):
+            self.stretching = True
+
+        if self.stretching and not oe & 1:
+            if self.release_requested is None:
+                self.release_requested = cycle
+            if cycle - self.release_requested >= self.stretch_cycles:
+                self.stretching = False
+                self.stretched = cycle - self.release_requested
+
+        scl = not (oe & 1 or self.stretching)
+
+        if old_scl and not scl:
+            self.falls.append(cycle)
+            # Slave changes SDA only on the low phase, after eight bits.
+            n = len(self.rises)
+            if n % 9 == 8:
+                self.slave_sda_low = self.acks[n // 9]
+            elif n % 9 == 0:
+                self.slave_sda_low = False
+
+        sda = not (oe & 2 or self.slave_sda_low)
+
+        if old_scl and scl:
+            if old_sda and not sda:
+                self.starts.append(cycle)
+            elif not old_sda and sda:
+                self.stops.append(cycle)
+
+        if not old_scl and scl:
+            if len(self.rises) % 9 == 8:
+                assert not oe & 2, "Master did not release SDA for ACK"
+            self.rises.append(cycle)
+            self.bits.append(int(sda))
+
+        self.master_oe = oe
+        self.levels = int(scl) | (int(sda) << 1)
+
+    def check(self, sent_bytes):
+        # The final SCL rising edge is preparation for STOP, not data.
+        expected = []
+        for byte, ack in zip(sent_bytes, self.acks):
+            expected.extend((byte >> i) & 1 for i in range(7, -1, -1))
+            expected.append(int(not ack))
+        assert self.bits == expected + [0], (self.bits, expected)
+        assert len(self.starts) == len(self.stops) == 1
+        assert len(self.rises) == len(self.falls) == len(expected) + 1
+        assert self.falls[0] - self.starts[0] >= 250
+        assert all(r - f >= 250 for r, f in zip(self.rises, self.falls))
+        assert all(f - r >= 250 for r, f in zip(self.rises, self.falls[1:]))
+        assert self.stops[0] - self.rises[-1] >= 250
+        assert self.levels == 3 and self.master_oe == 0
+        if self.stretch_after is not None:
+            assert self.stretched == self.stretch_cycles
+
+
 @cocotb.test()
 async def test_project(dut):
 
@@ -527,6 +612,68 @@ async def test_project(dut):
         dut._log.info(
             f"PASS: SPI mode 0 TX=0x{tx:02X}, RX=0x{rx:02X}, "
             "50 clocks/bit, 25 clocks high/low"
+        )
+
+    # TEST 10: Software-defined I2C write master.
+    # Model pull-ups and an independent open-drain slave at the physical pins.
+    i2c_template = (REPO_ROOT / "examples" / "i2c_master.asm").read_text()
+    assert i2c_template.count(".equ ADDRESS_BYTE, 0xA0") == 1
+    assert i2c_template.count(".equ DATA_BYTE, 0xA5") == 1
+
+    # (address byte, payload, slave ACKs, stretch after N rises, clocks)
+    i2c_cases = [
+        (0xA0, 0xA5, (True, True), None, 0),
+        (0xD2, 0x3C, (True, True), 0, 333),   # Stretch first data bit
+        (0xA0, 0x00, (True, True), 8, 377),   # Stretch address ACK
+        (0xA0, 0xFF, (False,), None, 0),      # Address NACK: no payload
+        (0xD2, 0x81, (True, False), 18, 411), # Data NACK and stretch STOP
+    ]
+
+    for address, payload, acks, stretch_after, stretch_cycles in i2c_cases:
+
+        await reset()
+        source = i2c_template.replace(
+            ".equ ADDRESS_BYTE, 0xA0", f".equ ADDRESS_BYTE, 0x{address:02X}"
+        ).replace(
+            ".equ DATA_BYTE, 0xA5", f".equ DATA_BYTE, 0x{payload:02X}"
+        )
+        words = assemble(source)
+        await load_program(words)
+        await start()
+
+        bus = I2CSlave(acks, stretch_after, stretch_cycles)
+        flags = 0
+
+        for cycle in range(13000):
+            dut.uio_in.value = bus.levels
+            await tick()
+            bus.observe(
+                cycle, int(dut.uio_oe.value), int(dut.uio_out.value)
+            )
+            flags = int(dut.uo_out.value) & 3
+            if flags:
+                assert len(bus.stops) == 1, "Status published before STOP"
+                break
+
+        assert flags == (1 if all(acks) else 2), "I2C status/timeout"
+
+        # Let HALT retire before switching to host status.
+        for i in range(1, 4):
+            dut.uio_in.value = bus.levels
+            await tick()
+            bus.observe(
+                cycle + i, int(dut.uio_oe.value), int(dut.uio_out.value)
+            )
+
+        sent = [address, payload] if acks[0] else [address]
+        bus.check(sent)
+        assert await status() & 0xC0 == 0x40
+        assert await pc() == len(words)
+
+        dut._log.info(
+            f"PASS: I2C address=0x{address >> 1:02X}, "
+            f"data=0x{payload:02X}, ACKs={acks}, "
+            f"stretch_after={stretch_after}, stretch={stretch_cycles}"
         )
 
     await reset()
