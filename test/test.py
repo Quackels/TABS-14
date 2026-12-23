@@ -676,6 +676,108 @@ async def test_project(dut):
             f"stretch_after={stretch_after}, stretch={stretch_cycles}"
         )
 
+    # TEST 11: ATU benchmark on physical pins, including at gate level.
+    # Every mode receives exactly the same external timing waveform.
+    import json
+    from tools.atu_benchmark import stimulus, measure
+
+    edges, stages = stimulus()
+    benchmark = {}
+    fixed_source = (REPO_ROOT / "examples" / "fixed_timing.asm").read_text()
+    adaptive_source = (REPO_ROOT / "examples" / "atu_benchmark.asm").read_text()
+    assert adaptive_source.count(".equ ATU_MODE, 5") == 1
+
+    for mode in ("software_fixed", "atu_frozen", "atu_adaptive"):
+
+        await reset()
+        if mode == "software_fixed":
+            source = fixed_source
+            pulse_mask = 1
+        else:
+            source = adaptive_source.replace(
+                ".equ ATU_MODE, 5",
+                ".equ ATU_MODE, 1" if mode == "atu_frozen" else ".equ ATU_MODE, 5"
+            )
+            pulse_mask = 0x80
+
+        words = assemble(source)
+        await load_program(words)
+        await start()
+
+        events = []
+        work_done = None
+        previous_pulse = False
+
+        for cycle in range(stages[-1]["end"] + 1):
+
+            dut.ui_in.value = int(cycle in edges)
+            await tick()
+
+            value = int(dut.uo_out.value)
+            pulse = bool(value & pulse_mask)
+            if pulse:
+                assert not previous_pulse, "Timing pulse exceeds one clock"
+                events.append(cycle)
+            previous_pulse = pulse
+
+            if mode != "software_fixed" and value & 0x7F == 0x7F:
+                if work_done is None:
+                    work_done = cycle
+
+        if mode == "software_fixed":
+            assert await status() & 0xC0 == 0
+            assert all(b - a == 64 for a, b in zip(events, events[1:]))
+        else:
+            assert work_done is not None
+            # Pulses occur during independent work and after the CPU halts.
+            assert sum(c < work_done for c in events) >= 4
+            assert sum(c > work_done + 1 for c in events) >= 20
+            assert int(dut.uo_out.value) & 0x7F == 0x7F
+            assert await status() & 0xC0 == 0x40
+            assert await pc() == len(words)
+
+        benchmark[mode] = {
+            stage["name"]: measure(events, stage) for stage in stages
+        }
+
+        dut._log.info("ATU_BENCHMARK %s", json.dumps({
+            "mode": mode,
+            "program_words": len(words),
+            "work_done": work_done,
+            "pulses_before_work_done": (
+                sum(c < work_done for c in events) if work_done is not None else None
+            ),
+            "stages": benchmark[mode],
+        }, sort_keys=True))
+        dut._log.info("ATU_TRACE %s", json.dumps({
+            "mode": mode, "output_event_cycles": events
+        }))
+
+    fixed = benchmark["software_fixed"]
+    frozen = benchmark["atu_frozen"]
+    adaptive = benchmark["atu_adaptive"]
+
+    # Fractional accumulation must improve on rounding to 64 clocks.
+    assert frozen["fractional"]["rate_error_pct"] < fixed["fractional"]["rate_error_pct"]
+    assert adaptive["fractional"]["rate_error_pct"] < fixed["fractional"]["rate_error_pct"]
+    assert frozen["fractional"]["gap_min"] == 64
+    assert frozen["fractional"]["gap_max"] == 65
+
+    for name, target in (("step_up", 80), ("step_down", 48)):
+        # The frozen clock must not silently adapt. The software baseline
+        # and frozen hardware both retain their original nominal rate.
+        assert abs(frozen[name]["mean_period"] - 64.5) < 0.5
+        result = adaptive[name]
+        assert abs(result["mean_period"] - target) <= 1
+        assert result["rate_error_pct"] < min(
+            fixed[name]["rate_error_pct"], frozen[name]["rate_error_pct"]
+        )
+        assert result["convergence_clocks"] is not None
+        assert result["convergence_clocks"] <= 30 * target
+
+    assert abs(adaptive["jitter"]["mean_period"] - 64.5) <= 0.5
+    dut._log.info("PASS: Comparative ATU frequency tracking and CPU independence")
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")

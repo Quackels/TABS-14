@@ -176,3 +176,43 @@ implement reads, repeated START, multi-master arbitration or timeout
 recovery. A device holding SCL low indefinitely will stall the program.
 Run the program from reset for each transaction. Actual electrical rise
 times and bus speed must be validated on the fabricated hardware.
+
+## ATU timing benchmark
+
+```sh
+python3 tools/assembler.py examples/fixed_timing.asm
+python3 tools/assembler.py examples/atu_benchmark.asm
+```
+
+Physical interface TEST 11 compares three reproducible configurations,
+using the same external rising-edge waveform on ui[0]:
+
+- Fixed software: nominal input period is known and rounded to 64
+  clocks; one-cycle GPIO pulses on uo[0], four retired instructions
+  per pulse, including WAIT and branch.
+- Frozen fractional ATU: `ATU_MODE=1`, trained for the same initial
+  interval as the adaptive mode and then frozen; pulses on uo[7].
+- Adaptive fractional ATU: `ATU_MODE=5`, continuously updates its
+  estimate and emits pulses on uo[7].
+
+The waveform begins with 64/65 alternating clocks (mean 64.5), steps
+to 80 clocks, steps to 48 clocks, then returns to mean 64.5 with a
+deterministic jitter pattern. Both ATU modes execute an independent
+127-increment workload, publish its result on uo[6:0], then halt.
+The test verifies event pulses before and after workload completion.
+The software loop continues running and cannot execute that workload
+without modification.
+
+CI logs include `ATU_BENCHMARK` JSON (metrics per mode/stage) and
+`ATU_TRACE` JSON (raw output event cycles). The input waveform and metric
+definitions are in tools/atu_benchmark.py. Steady-state measurements
+use complete output gaps in the final 16 input intervals of each stage;
+rate error is |target period / mean output period - 1| as a percentage.
+Step convergence is the time to eight consecutive output gaps within
+one clock of the new target, measured from the stage boundary.
+
+This is a frequency/period-tracking comparison against a deliberately
+simple fixed software baseline and a frozen fractional control. It is
+not a phase-lock test, a comparison against optimized adaptive
+software, or a measured silicon benchmark. Physical time and power
+claims require additional verification.
