@@ -778,6 +778,71 @@ async def test_project(dut):
     assert abs(adaptive["jitter"]["mean_period"] - 64.5) <= 0.5
     dut._log.info("PASS: Comparative ATU frequency tracking and CPU independence")
 
+    # TEST 12: Single-wire ATU-assisted UART autobaud receiver.
+    # Use the SAME assembled program at all baud rates, with no software
+    # period constant supplied. A 0x55 training frame supplies edge timing.
+    autobaud_words = assemble(
+        (REPO_ROOT / "examples" / "uart_autobaud.asm").read_text()
+    )
+    assert len(autobaud_words) == 64
+
+    # (training period, payload period, payload, jitter, glitch, bad stop)
+    autobaud_cases = [
+        (64, 64, 0x96, False, False, False),
+        (96, 96, 0x00, False, False, False),
+        (128, 128, 0xFF, False, False, False),
+        (192, 192, 0xA5, False, False, False),
+        (96, 98, 0xC3, True, False, False),
+        (128, 125, 0x81, True, True, False),
+        (96, 96, 0x5A, False, False, True),
+    ]
+
+    for train_period, period, payload, jitter, glitch, bad_stop in autobaud_cases:
+
+        await reset()
+        await load_program(autobaud_words)
+        await start()
+
+        # The first falling edge must occur after ATU is armed.
+        await drive_rx(1, 100)
+        training_frame = [0] + [(0x55 >> i) & 1 for i in range(8)] + [1]
+
+        for i, bit in enumerate(training_frame):
+            width = train_period + ((-1 if i % 2 == 0 else 1) if jitter else 0)
+            await drive_rx(bit, width)
+            assert int(dut.uo_out.value) & 3 == 0
+            assert int(dut.uio_out.value) == 0
+
+        await drive_rx(1, 4 * train_period)
+        assert int(dut.uio_oe.value) == 0xFF
+        assert int(dut.uo_out.value) & 3 == 0
+        assert int(dut.uio_out.value) == 0
+
+        if glitch:
+            await drive_rx(0, 8)
+            await drive_rx(1, 2 * train_period)
+            assert int(dut.uo_out.value) & 3 == 0
+
+        data_frame = [0] + [(payload >> i) & 1 for i in range(8)]
+        for bit in data_frame:
+            await drive_rx(bit, period)
+            assert int(dut.uo_out.value) & 3 == 0
+            assert int(dut.uio_out.value) == 0
+
+        await drive_rx(0 if bad_stop else 1, period)
+        await drive_rx(1, 32)
+
+        assert int(dut.uo_out.value) & 3 == (2 if bad_stop else 1)
+        assert int(dut.uio_out.value) == (0 if bad_stop else payload)
+        assert int(dut.uio_oe.value) == 0xFF
+        assert await status() & 0xC0 == 0x40
+
+        dut._log.info(
+            f"PASS: ATU autobaud train={train_period}, data={period} clocks/bit, "
+            f"payload=0x{payload:02X}, jitter={jitter}, "
+            f"glitch={glitch}, bad_stop={bad_stop}"
+        )
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")

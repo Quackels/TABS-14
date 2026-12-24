@@ -216,3 +216,33 @@ simple fixed software baseline and a frozen fractional control. It is
 not a phase-lock test, a comparison against optimized adaptive
 software, or a measured silicon benchmark. Physical time and power
 claims require additional verification.
+
+## ATU-assisted UART autobaud receiver
+
+```sh
+python3 tools/assembler.py examples/uart_autobaud.asm
+python3 tools/assembler.py examples/uart_autobaud.asm --format frames -o uart_autobaud.frames
+```
+
+The same 64-word program receives at several different baud rates without
+a rate constant. Start from reset. Drive ui[0] high for at least 100 CPU
+clocks after starting the program; send a standard 8N1 0x55 training byte;
+hold idle high for four additional bit cells; then send one 8N1 payload
+byte. Use a training period of 64..192 CPU clocks (about 781250..260417
+baud at 50 MHz), with small timing variation.
+
+Both-edge capture measures the alternating training waveform. The first
+interval determines the training wait; the Q24.8 estimator continues
+running during that wait. The program snapshots and rounds its learned
+period to an integer clock and calculates three WAITR counts for
+start validation, first data sampling and successive bit sampling.
+The payload is not specified by the program. Valid/error and result
+pins match the fixed UART receiver (uo[0], uo[1], uio[7:0]).
+
+TEST 12 uses the identical binary at four nominal rates, plus cases with
+training jitter, modest payload-rate changes, a false start and a bad
+stop bit. This demonstrates one-frame autobaud using a defined preamble
+and idle guard, not automatic arbitrary UART detection or continuous
+phase tracking. No training timeout or out-of-range rejection is
+implemented. The payload timing is fixed to the learned rate for that
+frame; restart and retrain when changing rates.
