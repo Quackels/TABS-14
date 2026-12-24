@@ -246,3 +246,56 @@ and idle guard, not automatic arbitrary UART detection or continuous
 phase tracking. No training timeout or out-of-range rejection is
 implemented. The payload timing is fixed to the learned rate for that
 frame; restart and retrain when changing rates.
+
+## Tiny Tapeout demo-board host programmer
+
+`host_programmer.py` is a MicroPython-compatible loader using the documented
+[demo-board SDK](https://github.com/TinyTapeout/tt-micropython-firmware).
+It shares the same pin transaction plan with the cocotb physical-interface
+test. No additional microcontroller firmware is needed on an SDK-equipped
+demo board.
+
+On your computer:
+
+```sh
+python3 tools/assembler.py examples/timed_gpio.asm --format frames -o timed_gpio.frames
+python3 -m unittest discover -s tools -p 'test_*.py' -v
+```
+
+On a compatible board with TABS-14 actually present, transfer
+`tools/host_programmer.py` and `timed_gpio.frames` to its MicroPython
+filesystem (for example using the SDK's documented mpremote workflow).
+Select the project and control mode explicitly, then use the REPL:
+
+```python
+from ttboard.demoboard import DemoBoard
+from ttboard.mode import RPMode
+from host_programmer import run_file
+
+tt = DemoBoard.get()
+tt.shuttle.tt_um_quackels_tabs14.enable()
+tt.mode = RPMode.ASIC_RP_CONTROL
+result = run_file(tt, "/timed_gpio.frames", 20)
+print(result)
+```
+
+Expected for this example: 8 program words, uo=1, PC=8, halted=True,
+fault=False. The runtime uio sample is only meaningful for pins the
+program enables as outputs (the timed GPIO example does not enable any).
+
+The loader stops automatic clocking, resets the processor, checks status
+and PC, sends five bytes per instruction with exactly one clock per byte,
+releases every host uio driver, executes the requested number of clocks,
+and returns runtime output, status and PC. A failed transfer can be
+retried from reset; the loader does not claim instruction readback
+(program-ready means load eligibility, not content verification).
+Do not attach a peripheral that drives the programming bus; keep clock
+control exclusive to the SDK and do not press the manual clock button.
+The loader is intended for isolated bring-up, not real-time protocol
+traffic. It restores the runtime pin selection after taking status and
+leaves the automatic clock stopped. For real protocols use appropriate
+external signaling and validated board clock configuration after upload.
+
+The board adapter is checked against a fake SDK object and the pin
+transaction plan is checked against actual RTL in TEST 13. The SDK-equipped
+physical hardware has not been tested here.

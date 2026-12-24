@@ -843,6 +843,72 @@ async def test_project(dut):
             f"glitch={glitch}, bad_stop={bad_stop}"
         )
 
+    # TEST 13: Host programmer using the same transaction plan as the
+    # demo-board adapter. Verify the entire physical instruction capacity.
+    from tools.assembler import program_frames
+    from tools.host_programmer import session, HOST
+
+    async def execute_host(frames, cycles):
+        requests = session(frames, cycles)
+        op, value = next(requests)
+        host_driving = False
+        dut.ena.value = 1
+
+        while True:
+            reply = None
+            if op == "release":
+                host_driving = False
+                dut.uio_in.value = 0
+            elif op == "ui":
+                if not value & HOST:
+                    assert not host_driving, "Host/runtime bus contention"
+                dut.ui_in.value = value
+            elif op == "reset":
+                dut.rst_n.value = int(not value)
+            elif op == "drive":
+                assert int(dut.ui_in.value) & HOST
+                assert int(dut.uio_oe.value) == 0
+                dut.uio_in.value = value
+                host_driving = True
+            elif op == "clock":
+                for _ in range(value):
+                    await tick()
+            elif op == "read_uo":
+                reply = int(dut.uo_out.value)
+            elif op == "read_uio":
+                assert not host_driving
+                reply = int(dut.uio_out.value)
+            elif op == "result":
+                return value
+            else:
+                raise AssertionError(op)
+            # Let combinational pins settle before the next operation/read.
+            await Timer(100, unit="ns")
+            op, value = requests.send(reply)
+
+    full_source = (
+        "MOVI R1, 0x81\nWRCSR GPIO_OUT, R1\n"
+        "MOVI R1, 1\nWRCSR GPIO_OE, R1\n"
+        + "NOP\n" * 59 + "HALT\n"
+    )
+    full_words = assemble(full_source)
+    assert len(full_words) == 64
+    result = await execute_host(program_frames(full_words), 64)
+    assert result["program_words"] == 64
+    assert result["uo"] == 1
+    assert result["uio_sample"] & 1 == 1
+    assert result["status"]["halted"] and not result["status"]["fault"]
+    assert result["status"]["frame_idle"]
+    assert result["pc"] == 64
+    assert int(dut.uio_oe.value) == 1
+    dut._log.info("PASS: host programmer loaded all 64 physical words")
+
+    # The same host utility exposes a real processor fault to the caller.
+    result = await execute_host(program_frames([ILLEGAL]), 1)
+    assert result["status"]["halted"] and result["status"]["fault"]
+    assert result["pc"] == 0
+    dut._log.info("PASS: host programmer reports execution faults")
+
     await reset()
 
     dut._log.info("ALL PHYSICAL INTERFACE TESTS PASSED")
