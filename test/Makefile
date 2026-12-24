@@ -47,7 +47,7 @@ TOPLEVEL = tb
 ifeq ($(GATES),yes)
 COCOTB_TEST_MODULES = test
 else
-COCOTB_TEST_MODULES = test,test_units,test_decoder,test_control_flow,test_core,test_program_memory,test_gpio,test_csr,test_atu,test_atu_capture,test_atu_deadline,test_atu_period,test_atu_fractional
+COCOTB_TEST_MODULES = test,test_units,test_decoder,test_control_flow,test_core,test_program_memory,test_gpio,test_csr,test_atu,test_atu_capture,test_atu_deadline,test_atu_period,test_atu_fractional,test_atu_randomized
 endif
 
 # include cocotb's make rules to take care of the simulator setup

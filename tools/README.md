@@ -299,3 +299,25 @@ external signaling and validated board clock configuration after upload.
 The board adapter is checked against a fake SDK object and the pin
 transaction plan is checked against actual RTL in TEST 13. The SDK-equipped
 physical hardware has not been tested here.
+
+## ATU randomized differential verification
+
+The RTL-only module `test/test_atu_randomized.py` compares the actual ATU
+against the unbounded-integer model in `tools/atu_reference.py`. Seeds
+are fixed (0x7AB514, 0x7AB515, 0x7AB516) for reproducibility.
+
+- Exact timestamp, interval and Q24.8 estimator comparisons across signed
+  error, carry/borrow, range and 32-bit rollover boundaries.
+- Modular deadline acceptance/rejection, short exact deadlines and
+  cancellation. Values beyond the short horizon are checked for
+  eligibility without simulating billions of clocks.
+- Frozen fractional pulse trains, a 65535.5-clock period whose reload
+  crosses the 16-bit countdown boundary, and live adaptive generation
+  checked cycle-by-cycle with an independent absolute-time schedule.
+- Reconfiguration during an in-flight estimator update and rejection of
+  a valid but too-short period.
+
+Timestamp deposits accelerate arithmetic boundary setup; every checked
+fractional interval is then advanced using real simulator clock edges.
+These are differential RTL tests, not formal proofs or gate-level tests.
+The existing physical pin-interface suite remains the gate-level test.
